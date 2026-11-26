@@ -1,0 +1,3553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CopenHill (Amager Bakke) — Interactive 3D Digital Twin</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #e2e8f0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-mono-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    #canvas-container {
+      position: fixed; inset: 0; z-index: 0;
+    }
+    canvas { display: block; width: 100%; height: 100%; outline: none; }
+
+    /* Minimalist Light Scrollbars */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.45); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.7); }
+
+    /* Sleek Frosted Alabaster Panels */
+    .ctrl-panel {
+      background: rgba(255, 255, 255, 0.86);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border: 1px solid rgba(15, 23, 42, 0.09);
+      box-shadow: 0 10px 30px -5px rgba(15, 23, 42, 0.08), 0 4px 10px -2px rgba(15, 23, 42, 0.04);
+    }
+
+    /* Braun / Minimalist Range Sliders */
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none;
+      width: 100%; height: 4px; border-radius: 999px;
+      background: #cbd5e1; outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 14px; height: 14px; border-radius: 50%;
+      background: #0f172a; cursor: pointer;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
+      transition: transform 0.14s ease, background-color 0.14s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.18);
+      background: #0284c7;
+    }
+
+    /* Smooth Chevron Rotation */
+    .chevron-icon {
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .chevron-rotated {
+      transform: rotate(-90deg);
+    }
+    .chevron-up {
+      transform: rotate(180deg);
+    }
+
+    /* Collapsible Accordion Content */
+    .accordion-body {
+      transition: all 0.2s ease;
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+    .status-dot { animation: pulse-dot 2s infinite ease-in-out; }
+  </style>
+
+  <!-- ES Module Import Map for Three.js 0.169.0 -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://esm.sh/three@0.169.0",
+      "three/addons/": "https://esm.sh/three@0.169.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <!-- 3D WebGL Viewport -->
+  <div id="canvas-container"></div>
+
+  <!-- Minimalist Light Loading Overlay -->
+  <div id="loading-overlay" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-50 transition-opacity duration-700">
+    <div class="w-14 h-14 mb-5 rounded-2xl border border-slate-200 bg-white flex items-center justify-center shadow-sm">
+      <svg class="w-7 h-7 text-slate-900 animate-spin" fill="none" viewBox="0 0 24 24">
+        <circle class="opacity-20" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2.5"></circle>
+        <path class="opacity-85" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+      </svg>
+    </div>
+    <div class="text-[11px] tracking-[0.22em] uppercase text-slate-400 font-semibold mb-1">Amager Ressourcecenter • BIG</div>
+    <h1 class="text-lg font-semibold text-slate-900 tracking-tight mb-1.5">Initializing CopenHill Digital Twin</h1>
+    <p id="loading-status" class="text-xs text-slate-500 font-mono-num">Generating PBR materials, architectural shell &amp; WtE process lines...</p>
+  </div>
+
+  <!-- Hover Tooltip -->
+  <div id="hover-tooltip" class="fixed pointer-events-none z-30 hidden px-3 py-2 rounded-xl ctrl-panel text-xs font-medium text-slate-900">
+    <div id="tooltip-title" class="font-semibold text-slate-900"></div>
+    <div id="tooltip-sub" class="text-[10px] text-slate-500 mt-0.5">Click to inspect component</div>
+  </div>
+
+  <!-- FLOATING REOPEN PILLS (Shown when Left, Right, or Bottom windows are collapsed) -->
+  <button id="reopen-left-pill" class="hidden fixed top-20 left-3 z-20 ctrl-panel rounded-full px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-white transition flex items-center gap-1.5 shadow-sm">
+    <span>Systems</span>
+    <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+  </button>
+
+  <button id="reopen-right-pill" class="hidden fixed top-20 right-3 z-20 ctrl-panel rounded-full px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-white transition flex items-center gap-1.5 shadow-sm">
+    <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+    <span>Inspector</span>
+  </button>
+
+  <button id="reopen-bottom-pill" class="hidden fixed bottom-3 left-1/2 -translate-x-1/2 z-20 ctrl-panel rounded-full px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-white transition flex items-center gap-1.5 shadow-sm">
+    <span>Timeline &amp; Process Tour</span>
+    <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></svg>
+  </button>
+
+  <!-- TOP NAVIGATION & COLLAPSIBLE VIEW MODES BAR -->
+  <header class="fixed top-3 left-3 right-3 z-20 flex flex-col gap-2 pointer-events-none">
+    <div class="ctrl-panel rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 pointer-events-auto">
+      <!-- Left: Systems Toggle & Brand Identity -->
+      <div class="flex items-center gap-3">
+        <button id="toggle-left-btn" title="Toggle Facility Systems Window" class="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 border border-slate-200/80 transition flex items-center gap-1">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
+        </button>
+        <div class="flex items-center gap-2.5">
+          <div class="w-2 h-2 rounded-full bg-emerald-500 status-dot" id="sim-status-dot"></div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs sm:text-sm font-bold tracking-wider text-slate-900">COPENHILL</span>
+              <span class="hidden sm:inline text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200/90 font-mono-num">AMAGER BAKKE • 55.684°N</span>
+            </div>
+            <div class="text-[10px] text-slate-500 hidden md:block">Bjarke Ingels Group (BIG) • Amager Ressourcecenter Digital Twin</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center: Minimalist Live Plant Telemetry -->
+      <div class="hidden xl:flex items-center gap-3.5 px-3.5 py-1.5 rounded-xl bg-slate-50/90 border border-slate-200/80 text-[11px] font-mono-num">
+        <div>
+          <span class="text-slate-400">TIME</span>
+          <span id="top-sim-time" class="text-slate-900 font-semibold ml-1.5">08:00:00</span>
+        </div>
+        <span class="text-slate-300">|</span>
+        <div>
+          <span class="text-slate-400">POWER</span>
+          <span id="top-power-val" class="text-amber-600 font-semibold ml-1.5">62.4 MWe</span>
+        </div>
+        <span class="text-slate-300">|</span>
+        <div>
+          <span class="text-slate-400">HEAT</span>
+          <span id="top-heat-val" class="text-rose-600 font-semibold ml-1.5">156.8 MWth</span>
+        </div>
+        <span class="text-slate-300">|</span>
+        <div>
+          <span class="text-slate-400">FURNACE</span>
+          <span id="top-temp-val" class="text-orange-600 font-semibold ml-1.5">1,045 °C</span>
+        </div>
+      </div>
+
+      <!-- Right: View Modes Dropdown/Drawer Trigger, Shell Toggles, Dashboard & Inspector Toggle -->
+      <div class="flex items-center gap-1.5">
+        <!-- View Modes Collapsible Drawer Button -->
+        <button id="btn-toggle-viewbar" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-slate-900 text-white hover:bg-slate-800 transition flex items-center gap-1.5 shadow-sm" title="Show/Hide View Modes Bar">
+          <span id="active-view-pill-label">Views: 1. Exterior</span>
+          <svg id="viewbar-chevron" class="w-3.5 h-3.5 chevron-icon" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+
+        <button id="btn-toggle-roof" class="px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 transition" title="Show/Hide Sloping Green & Ski Roof">Roof: ON</button>
+        <button id="btn-toggle-facade" class="px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 transition" title="Show/Hide Stacked Aluminium Brick Façade">Façade: ON</button>
+        <button id="btn-toggle-flows" class="px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200/70 transition" title="Toggle Color-Coded Engineering Flow Streams">Flows: OFF</button>
+
+        <button id="btn-open-dashboard" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition flex items-center gap-1">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+          <span class="hidden sm:inline">Env. Dashboard</span>
+        </button>
+
+        <button id="toggle-right-btn" title="Toggle Inspector Panel" class="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 border border-slate-200/80 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Collapsible 10 View Modes Strip -->
+    <div id="view-modes-bar" class="ctrl-panel rounded-2xl px-3 py-1.5 flex items-center justify-between gap-2 pointer-events-auto transition-all duration-200">
+      <div class="flex items-center gap-1 overflow-x-auto flex-1" id="view-modes-list">
+        <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-1.5 shrink-0">View Mode:</span>
+        <!-- View mode pills injected by JS -->
+      </div>
+      <button id="btn-collapse-viewbar" title="Collapse View Modes Bar" class="shrink-0 p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- LEFT NAVIGATION WINDOW (13 Facility Systems & Overview) -->
+  <aside id="left-panel" class="fixed top-28 bottom-16 left-3 w-64 z-10 ctrl-panel rounded-2xl flex flex-col overflow-hidden transition-all duration-300">
+    <div class="px-3.5 py-2.5 border-b border-slate-200/80 flex items-center justify-between bg-white/50">
+      <div class="flex items-center gap-2">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-800">Facility Systems</span>
+        <span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 font-medium">13</span>
+      </div>
+      <button id="btn-collapse-left" title="Close Systems Window" class="p-1 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+      </button>
+    </div>
+
+    <div id="category-list" class="flex-1 overflow-y-auto p-2 space-y-0.5">
+      <!-- Populated by JS -->
+    </div>
+
+    <!-- Collapsible Navigation Controls Guide -->
+    <div class="border-t border-slate-200/80 bg-slate-50/80">
+      <button id="btn-toggle-nav-help" class="w-full px-3.5 py-2 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-800 transition">
+        <span>3D Controls Guide</span>
+        <svg id="nav-help-chevron" class="w-3.5 h-3.5 chevron-icon chevron-rotated" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+      </button>
+      <div id="nav-help-body" class="hidden px-3.5 pb-2.5 text-[10px] text-slate-500 leading-relaxed">
+        <strong class="text-slate-700">Orbit:</strong> Left-drag • <strong class="text-slate-700">Pan:</strong> Right-drag • <strong class="text-slate-700">Zoom:</strong> Scroll • Click any 3D component to inspect.
+      </div>
+    </div>
+  </aside>
+
+  <!-- RIGHT INSPECTION & ENGINEERING CONTROLS WINDOW -->
+  <aside id="right-panel" class="fixed top-28 bottom-16 right-3 w-80 sm:w-[340px] z-10 ctrl-panel rounded-2xl flex flex-col overflow-hidden transition-all duration-300">
+    <!-- Window Header with Collapse Arrow -->
+    <div class="px-3.5 py-2 border-b border-slate-200/80 flex items-center justify-between bg-white/50">
+      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-800">Engineering Inspector</span>
+      <button id="btn-collapse-right" title="Close Inspector Window" class="p-1 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+      </button>
+    </div>
+
+    <!-- Panel Sub-Tabs -->
+    <div class="grid grid-cols-4 border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-medium">
+      <button data-rtab="inspect" class="rtab-btn py-2.5 text-center border-b-2 border-slate-900 text-slate-900 font-semibold">Overview</button>
+      <button data-rtab="section" class="rtab-btn py-2.5 text-center border-b-2 border-transparent text-slate-500 hover:text-slate-800">Section</button>
+      <button data-rtab="sim" class="rtab-btn py-2.5 text-center border-b-2 border-transparent text-slate-500 hover:text-slate-800">Process</button>
+      <button data-rtab="flows" class="rtab-btn py-2.5 text-center border-b-2 border-transparent text-slate-500 hover:text-slate-800">Flows</button>
+    </div>
+
+    <!-- TAB 1: COMPONENT OVERVIEW & INSPECTOR (With Collapsible Accordion Sections) -->
+    <div id="rtab-inspect" class="rtab-content flex-1 overflow-y-auto p-3.5 space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span id="insp-badge" class="inline-block text-[9px] font-mono-num font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 mb-1">FACILITY OVERVIEW</span>
+          <h2 id="insp-title" class="text-sm font-bold text-slate-900 leading-snug">CopenHill / Amager Bakke</h2>
+        </div>
+        <button id="btn-isolate-comp" class="shrink-0 px-2.5 py-1 rounded-xl text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition">
+          Isolate
+        </button>
+      </div>
+
+      <p id="insp-func" class="text-xs text-slate-700 leading-relaxed bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
+        Combined heat-and-power (CHP) waste-to-energy facility integrated with a year-round public ski slope, hiking park, and 85 m climbing wall.
+      </p>
+
+      <!-- Collapsible Section: Technical Description -->
+      <div class="border border-slate-200/80 rounded-xl bg-white/60 overflow-hidden">
+        <button type="button" class="acc-toggle w-full px-3 py-2 flex items-center justify-between text-left hover:bg-slate-50 transition">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-600">Technical Description</span>
+          <svg class="w-3.5 h-3.5 text-slate-400 chevron-icon" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+        <div class="acc-content px-3 pb-2.5">
+          <p id="insp-desc" class="text-xs text-slate-600 leading-relaxed"></p>
+        </div>
+      </div>
+
+      <!-- Collapsible Section: Operating Principle -->
+      <div class="border border-slate-200/80 rounded-xl bg-white/60 overflow-hidden">
+        <button type="button" class="acc-toggle w-full px-3 py-2 flex items-center justify-between text-left hover:bg-slate-50 transition">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-600">Operating Principle</span>
+          <svg class="w-3.5 h-3.5 text-slate-400 chevron-icon" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+        <div class="acc-content px-3 pb-2.5">
+          <p id="insp-principle" class="text-xs text-slate-600 leading-relaxed"></p>
+        </div>
+      </div>
+
+      <!-- Collapsible Section: Engineering Specifications -->
+      <div class="border border-slate-200/80 rounded-xl bg-white/60 overflow-hidden">
+        <button type="button" class="acc-toggle w-full px-3 py-2 flex items-center justify-between text-left hover:bg-slate-50 transition">
+          <div class="flex items-center gap-1.5">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-600">Specifications</span>
+            <span class="text-[9px] text-slate-400 font-normal">Published / Approx.</span>
+          </div>
+          <svg class="w-3.5 h-3.5 text-slate-400 chevron-icon" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+        <div class="acc-content px-3 pb-2.5">
+          <div id="insp-specs" class="grid grid-cols-2 gap-1.5 text-xs"></div>
+        </div>
+      </div>
+
+      <!-- Collapsible Section: Live Simulated Telemetry -->
+      <div class="border border-slate-200/80 rounded-xl bg-white/60 overflow-hidden">
+        <button type="button" class="acc-toggle w-full px-3 py-2 flex items-center justify-between text-left hover:bg-slate-50 transition">
+          <div class="flex items-center gap-1.5">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Live Telemetry</span>
+            <span class="text-[9px] font-mono-num text-emerald-600/80">SIMULATED</span>
+          </div>
+          <svg class="w-3.5 h-3.5 text-slate-400 chevron-icon" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+        <div class="acc-content px-3 pb-2.5">
+          <div id="insp-telemetry" class="space-y-1.5 bg-slate-50 p-2.5 rounded-lg border border-slate-200/70 font-mono-num text-xs"></div>
+        </div>
+      </div>
+
+      <!-- Collapsible Section: Connected Systems -->
+      <div class="border border-slate-200/80 rounded-xl bg-white/60 overflow-hidden">
+        <button type="button" class="acc-toggle w-full px-3 py-2 flex items-center justify-between text-left hover:bg-slate-50 transition">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-600">Connected Systems</span>
+          <svg class="w-3.5 h-3.5 text-slate-400 chevron-icon" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+        <div class="acc-content px-3 pb-2.5">
+          <div id="insp-connections" class="flex flex-wrap gap-1.5"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: CROSS-SECTION & EXPLODED VIEW CONTROLS -->
+    <div id="rtab-section" class="rtab-content hidden flex-1 overflow-y-auto p-3.5 space-y-4">
+      <div>
+        <h3 class="text-xs font-bold text-slate-900 mb-1">Architectural Cross-Sections</h3>
+        <p class="text-[11px] text-slate-500 mb-2.5">Slice the 3D building shell with real-time WebGL clipping planes to inspect internal machinery.</p>
+        <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+          <button data-sec="none" class="sec-preset-btn py-2 px-2.5 rounded-xl bg-slate-900 text-white font-medium">No Section (Full)</button>
+          <button data-sec="longitudinal" class="sec-preset-btn py-2 px-2.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200/70">Longitudinal (Z)</button>
+          <button data-sec="transverse" class="sec-preset-btn py-2 px-2.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200/70">Transverse (X)</button>
+          <button data-sec="horizontal" class="sec-preset-btn py-2 px-2.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200/70">Horizontal Plan (Y)</button>
+        </div>
+      </div>
+
+      <div class="bg-slate-50 p-3 rounded-xl border border-slate-200/80 space-y-2.5">
+        <div class="flex items-center justify-between text-xs">
+          <span class="text-slate-700 font-medium">Section Cut Plane Position</span>
+          <span id="sec-depth-label" class="font-mono-num text-sky-700 font-semibold">0.0 m</span>
+        </div>
+        <input id="sec-depth-slider" type="range" min="-100" max="100" step="0.5" value="0" />
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <button id="btn-flip-section" class="flex-1 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-[11px] font-medium text-slate-700 border border-slate-200">Flip Cut Side</button>
+          <button id="btn-reset-section" class="flex-1 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-[11px] font-medium text-slate-700 border border-slate-200">Reset Cut</button>
+        </div>
+      </div>
+
+      <div class="bg-slate-50 p-3 rounded-xl border border-slate-200/80 space-y-2.5">
+        <div class="flex items-center justify-between text-xs">
+          <span class="text-slate-700 font-medium">Exploded Architectural View</span>
+          <span id="explode-val-label" class="font-mono-num text-amber-600 font-semibold">0%</span>
+        </div>
+        <input id="explode-slider" type="range" min="0" max="100" step="1" value="0" />
+        <p class="text-[10px] text-slate-500">Separates rooftop landscape, roof trusses, façade cladding, glazing, structural frame, machinery, and chimney.</p>
+      </div>
+
+      <div class="space-y-1.5">
+        <h3 class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Architectural Layer Visibility</h3>
+        <label class="flex items-center justify-between text-xs bg-white px-3 py-2 rounded-xl border border-slate-200/80 cursor-pointer hover:bg-slate-50">
+          <span class="text-slate-700">Rooftop Ski Slope &amp; Park</span>
+          <input type="checkbox" id="layer-rooftop" checked class="accent-slate-900 w-4 h-4" />
+        </label>
+        <label class="flex items-center justify-between text-xs bg-white px-3 py-2 rounded-xl border border-slate-200/80 cursor-pointer hover:bg-slate-50">
+          <span class="text-slate-700">Roof Structure &amp; Mega-Trusses</span>
+          <input type="checkbox" id="layer-roofstruct" checked class="accent-slate-900 w-4 h-4" />
+        </label>
+        <label class="flex items-center justify-between text-xs bg-white px-3 py-2 rounded-xl border border-slate-200/80 cursor-pointer hover:bg-slate-50">
+          <span class="text-slate-700">Aluminium Brick Façade</span>
+          <input type="checkbox" id="layer-facade" checked class="accent-slate-900 w-4 h-4" />
+        </label>
+        <label class="flex items-center justify-between text-xs bg-white px-3 py-2 rounded-xl border border-slate-200/80 cursor-pointer hover:bg-slate-50">
+          <span class="text-slate-700">Curtain-Wall Glazing</span>
+          <input type="checkbox" id="layer-glazing" checked class="accent-slate-900 w-4 h-4" />
+        </label>
+        <label class="flex items-center justify-between text-xs bg-white px-3 py-2 rounded-xl border border-slate-200/80 cursor-pointer hover:bg-slate-50">
+          <span class="text-slate-700">Structural Frame &amp; Concrete</span>
+          <input type="checkbox" id="layer-structure" checked class="accent-slate-900 w-4 h-4" />
+        </label>
+        <label class="flex items-center justify-between text-xs bg-white px-3 py-2 rounded-xl border border-slate-200/80 cursor-pointer hover:bg-slate-50">
+          <span class="text-slate-700">WtE Process Machinery</span>
+          <input type="checkbox" id="layer-machinery" checked class="accent-slate-900 w-4 h-4" />
+        </label>
+      </div>
+    </div>
+
+    <!-- TAB 3: REAL-TIME ENGINEERING PROCESS SIMULATION -->
+    <div id="rtab-sim" class="rtab-content hidden flex-1 overflow-y-auto p-3.5 space-y-3.5">
+      <div class="flex items-center justify-between">
+        <h3 class="text-xs font-bold text-slate-900">Plant Operating Parameters</h3>
+        <span class="text-[9px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-mono-num font-semibold">SIMULATED</span>
+      </div>
+
+      <div class="space-y-3 bg-slate-50 p-3 rounded-xl border border-slate-200/80">
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-slate-700 font-medium">Waste Feed Throughput</span>
+            <span id="param-feed-val" class="font-mono-num text-sky-700 font-semibold">70.0 t/h</span>
+          </div>
+          <input id="param-feed" type="range" min="35" max="80" step="0.5" value="70" />
+        </div>
+
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-slate-700 font-medium">Combustion Excess Air (λ)</span>
+            <span id="param-air-val" class="font-mono-num text-orange-600 font-semibold">1.45 λ</span>
+          </div>
+          <input id="param-air" type="range" min="1.20" max="1.80" step="0.01" value="1.45" />
+        </div>
+
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-slate-700 font-medium">CHP Heat / Power Split</span>
+            <span id="param-chp-val" class="font-mono-num text-rose-600 font-semibold">Balanced CHP</span>
+          </div>
+          <input id="param-chp" type="range" min="0" max="100" step="1" value="65" />
+          <div class="flex justify-between text-[9px] text-slate-400 mt-0.5">
+            <span>Max Power</span><span>Balanced</span><span>Max District Heat</span>
+          </div>
+        </div>
+
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-slate-700 font-medium">Flue Gas Abatement</span>
+            <span id="param-fgc-val" class="font-mono-num text-emerald-700 font-semibold">99.4%</span>
+          </div>
+          <input id="param-fgc" type="range" min="95.0" max="99.9" step="0.1" value="99.4" />
+        </div>
+      </div>
+
+      <!-- Live Coupled Outputs -->
+      <div class="space-y-1.5">
+        <h4 class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Coupled Mass &amp; Energy Balance</h4>
+        <div id="sim-outputs-grid" class="grid grid-cols-2 gap-1.5 font-mono-num text-xs"></div>
+      </div>
+    </div>
+
+    <!-- TAB 4: COLOR-CODED ENGINEERING FLOWS -->
+    <div id="rtab-flows" class="rtab-content hidden flex-1 overflow-y-auto p-3.5 space-y-3">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-xs font-bold text-slate-900">Process Media Flow Overlay</h3>
+          <p class="text-[11px] text-slate-500">3D animated flow paths across plant systems.</p>
+        </div>
+        <button id="btn-flow-master" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition">Toggle All</button>
+      </div>
+
+      <div id="flow-legend-list" class="space-y-1.5">
+        <!-- Populated by JS -->
+      </div>
+    </div>
+  </aside>
+
+  <!-- FIRST-PERSON EXPLORATION HUD (Shown only in Mode 10) -->
+  <div id="fp-hud" class="fixed bottom-16 left-1/2 -translate-x-1/2 z-20 hidden ctrl-panel rounded-2xl px-4 py-2.5 flex flex-col sm:flex-row items-center gap-3">
+    <div class="text-xs text-slate-700 flex items-center gap-2">
+      <span class="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 font-mono-num font-semibold">1.75m EYE LEVEL</span>
+      <span><kbd class="px-1.5 py-0.5 bg-slate-100 border border-slate-200 rounded text-[10px] font-semibold">WASD</kbd> Walk • Drag to Look</span>
+    </div>
+    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+      <button data-tp="summit" class="tp-btn px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-700 border border-slate-200 transition">Summit Café (82m)</button>
+      <button data-tp="climb" class="tp-btn px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-700 border border-slate-200 transition">85m Climbing Wall</button>
+      <button data-tp="crane" class="tp-btn px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-700 border border-slate-200 transition">Bunker Gallery</button>
+      <button data-tp="boiler" class="tp-btn px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-700 border border-slate-200 transition">Boiler Hall</button>
+      <button data-tp="turbine" class="tp-btn px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-700 border border-slate-200 transition">Turbine Hall</button>
+    </div>
+  </div>
+
+  <!-- BOTTOM SIMULATION TIMELINE & GUIDED TOUR BAR (Collapsible) -->
+  <footer id="bottom-bar" class="fixed bottom-3 left-3 right-3 z-20 ctrl-panel rounded-2xl px-4 py-2 flex flex-wrap items-center justify-between gap-2 transition-all duration-300">
+    <!-- Playback Controls -->
+    <div class="flex items-center gap-1.5">
+      <button id="btn-play-pause" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 transition shadow-sm">
+        <span id="play-pause-icon">❚❚</span>
+        <span id="play-pause-text">Pause</span>
+      </button>
+      <button id="btn-sim-reset" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 border border-slate-200 text-xs font-medium transition" title="Reset Camera & Simulation">Reset</button>
+
+      <div class="flex items-center bg-slate-100 rounded-xl p-0.5 border border-slate-200/80 ml-1">
+        <button data-speed="0.25" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-mono-num text-slate-500 hover:text-slate-900">0.25×</button>
+        <button data-speed="0.5" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-mono-num text-slate-500 hover:text-slate-900">0.5×</button>
+        <button data-speed="1" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-mono-num bg-white text-slate-900 font-semibold shadow-sm">1×</button>
+        <button data-speed="2" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-mono-num text-slate-500 hover:text-slate-900">2×</button>
+        <button data-speed="5" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-mono-num text-slate-500 hover:text-slate-900">5×</button>
+      </div>
+    </div>
+
+    <!-- Guided Step-by-Step WtE Process Tour -->
+    <div class="flex items-center gap-2 bg-slate-50 px-3 py-1 rounded-xl border border-slate-200/80">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-amber-600">Process Tour:</span>
+      <button id="btn-tour-prev" class="px-2 py-0.5 rounded-lg bg-white hover:bg-slate-100 text-xs text-slate-700 border border-slate-200">◀</button>
+      <span id="tour-step-label" class="text-xs font-medium text-slate-800 min-w-[190px] sm:min-w-[240px] text-center truncate">0 / 9 — Full Facility Overview</span>
+      <button id="btn-tour-next" class="px-2 py-0.5 rounded-lg bg-white hover:bg-slate-100 text-xs text-slate-700 border border-slate-200">▶</button>
+    </div>
+
+    <!-- Cycle Progress Bar + Minimize Bottom Bar Button -->
+    <div class="flex items-center gap-3">
+      <div class="hidden lg:flex items-center gap-2 w-40">
+        <span class="text-[10px] font-mono-num text-slate-400">CYCLE</span>
+        <div class="flex-1 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+          <div id="cycle-progress-bar" class="h-full bg-slate-900 w-0"></div>
+        </div>
+      </div>
+      <button id="btn-collapse-bottom" title="Minimize Bottom Bar" class="p-1.5 rounded-xl text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+      </button>
+    </div>
+  </footer>
+
+  <!-- ENVIRONMENTAL & ENERGY PERFORMANCE DASHBOARD MODAL (Minimalist Light Mode) -->
+  <div id="env-dashboard-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-900/30 backdrop-blur-sm p-4">
+    <div class="ctrl-panel rounded-3xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden bg-white/95">
+      <div class="px-6 py-4 border-b border-slate-200/80 flex items-center justify-between bg-slate-50/70">
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 class="text-base font-bold text-slate-900">CopenHill Environmental &amp; Energy Performance</h2>
+            <span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-mono-num font-semibold">SIMULATED TELEMETRY</span>
+          </div>
+          <p class="text-xs text-slate-500 mt-0.5">Real-time mass balance, CHP thermal efficiency, flue gas abatement &amp; biogenic/fossil carbon accounting.</p>
+        </div>
+        <button id="btn-close-dashboard" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition">✕</button>
+      </div>
+
+      <div class="p-6 overflow-y-auto space-y-5 text-xs">
+        <!-- Top KPI Cards -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono-num">
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80">
+            <div class="text-[10px] text-slate-400 uppercase font-semibold">Waste Processed</div>
+            <div id="dash-waste" class="text-xl font-bold text-slate-900 mt-1">70.0 t/h</div>
+            <div id="dash-bunker" class="text-[10px] text-slate-500 mt-1">Bunker: 14,850 t (67.5%)</div>
+          </div>
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80">
+            <div class="text-[10px] text-slate-400 uppercase font-semibold">Electricity Output</div>
+            <div id="dash-power" class="text-xl font-bold text-amber-600 mt-1">62.4 MWe</div>
+            <div class="text-[10px] text-slate-500 mt-1">132 kV Copenhagen Grid</div>
+          </div>
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80">
+            <div class="text-[10px] text-slate-400 uppercase font-semibold">District Heating</div>
+            <div id="dash-heat" class="text-xl font-bold text-rose-600 mt-1">156.8 MWth</div>
+            <div class="text-[10px] text-slate-500 mt-1">HOFOR Network (105°C)</div>
+          </div>
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80">
+            <div class="text-[10px] text-slate-400 uppercase font-semibold">Net CHP Efficiency</div>
+            <div id="dash-eff" class="text-xl font-bold text-emerald-600 mt-1">98.2%</div>
+            <div class="text-[10px] text-slate-500 mt-1">Incl. Condensing Scrubber</div>
+          </div>
+        </div>
+
+        <!-- Middle Row: Carbon Accounting + Residue Recovery -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Biogenic vs Fossil CO2 -->
+          <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-slate-900">Carbon Emissions Accounting</h3>
+              <span id="dash-co2-total" class="font-mono-num text-sky-700 font-semibold">66.5 t CO₂/h</span>
+            </div>
+            <p class="text-[11px] text-slate-600 leading-relaxed">
+              Municipal residual waste contains both organic biomass (paper, wood, food) and fossil plastics/synthetics. Waste-to-energy is <strong class="text-slate-900">not 100% carbon-neutral</strong>; fossil CO₂ is explicitly tracked separately from biogenic CO₂.
+            </p>
+            <div class="w-full h-3.5 rounded-full bg-slate-200 overflow-hidden flex">
+              <div id="dash-bio-bar" class="bg-emerald-500 h-full transition-all" style="width: 62%"></div>
+              <div id="dash-fos-bar" class="bg-rose-500 h-full transition-all" style="width: 38%"></div>
+            </div>
+            <div class="flex justify-between font-mono-num text-[11px]">
+              <span class="text-emerald-700">● Biogenic CO₂ (~62%): <strong id="dash-bio-val">41.2 t/h</strong></span>
+              <span class="text-rose-700">● Fossil CO₂ (~38%): <strong id="dash-fos-val">25.3 t/h</strong></span>
+            </div>
+          </div>
+
+          <!-- Solid Residues & Circular Recovery -->
+          <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+            <h3 class="font-bold text-slate-900">Solid Residues &amp; Material Recovery</h3>
+            <div class="space-y-2 font-mono-num text-[11px]">
+              <div class="flex justify-between items-center">
+                <span class="text-slate-600">Bottom Ash / Slag (Road Aggregate):</span>
+                <span id="dash-slag" class="text-slate-900 font-semibold">11.9 t/h (17.0%)</span>
+              </div>
+              <div class="flex justify-between items-center">
+                <span class="text-slate-600">Recovered Ferrous &amp; Non-Ferrous Metals:</span>
+                <span id="dash-metals" class="text-sky-700 font-semibold">1.4 t/h (2.0%)</span>
+              </div>
+              <div class="flex justify-between items-center">
+                <span class="text-slate-600">Fly Ash &amp; APC Scrubber Residue:</span>
+                <span id="dash-flyash" class="text-amber-700 font-semibold">1.75 t/h (2.5%)</span>
+              </div>
+              <div class="flex justify-between items-center">
+                <span class="text-slate-600">Treated Process Condensate Water:</span>
+                <span id="dash-water" class="text-emerald-700 font-semibold">14.2 m³/h</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Flue Gas Treatment Performance -->
+        <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+          <h3 class="font-bold text-slate-900">4-Stage Flue Gas Cleaning Abatement (ESP → SCR DeNOx → Wet Scrubber → Condenser)</h3>
+          <div id="dash-emissions-bars" class="grid grid-cols-1 sm:grid-cols-4 gap-3 font-mono-num"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN 3D DIGITAL TWIN APPLICATION MODULE -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    // =========================================================================
+    // 1. ARCHITECTURAL & ENGINEERING CONSTANTS + ANALYTICAL ROOF PROFILE
+    // =========================================================================
+    function getRoofHeight(x, z) {
+      const cx = Math.max(-100, Math.min(100, x));
+      const cz = Math.max(-35, Math.min(35, z));
+      const t = (100 - cx) / 200;
+      const baseRise = 26.0 + 56.0 * Math.pow(t, 1.12);
+      const zTilt = (cz / 35.0) * (4.2 * t);
+      const switchbackWave = Math.sin(t * Math.PI * 3.0) * 0.55 * Math.sin((cz / 35.0) * Math.PI * 0.5);
+      return baseRise + zTilt + switchbackWave;
+    }
+
+    function getSkiSlopeCenterZ(x) {
+      const t = (100 - Math.max(-100, Math.min(100, x))) / 200;
+      return 4.0 + 18.0 * Math.sin(t * Math.PI * 2.15 - 0.35);
+    }
+
+    // =========================================================================
+    // 2. SIMULATION STATE & COUPLED ENGINEERING MODEL
+    // =========================================================================
+    const simState = {
+      playing: true,
+      speed: 1.0,
+      simClockSeconds: 8 * 3600,
+      elapsed: 0,
+      viewMode: 'EXTERIOR',
+      activeCategory: 'overview',
+      selectedSystemId: 'overview',
+      isolatedSystemId: null,
+      tourStep: 0,
+      showRoof: true,
+      showFacade: true,
+      showRoofStruct: true,
+      showGlazing: true,
+      showStructure: true,
+      showMachinery: true,
+      showFlows: false,
+      activeFlowFilter: 'ALL',
+      sectionMode: 'none',
+      sectionDepth: 0,
+      sectionFlip: 1,
+      explodeFactor: 0,
+      wasteFeedRate: 70.0,
+      excessAirRatio: 1.45,
+      chpHeatBias: 65,
+      fgcEfficiency: 99.4,
+      bunkerInventory: 14850
+    };
+
+    const simMetrics = {
+      furnaceTemp: 1045,
+      steamFlow: 274,
+      steamTemp: 440,
+      steamPressure: 69.5,
+      turbineRPM: 3000,
+      powerMWe: 62.4,
+      heatMWth: 156.8,
+      netEfficiency: 98.2,
+      bottomAshTph: 11.9,
+      metalsTph: 1.4,
+      flyAshTph: 1.75,
+      condensateM3h: 14.2,
+      totalCO2Tph: 66.5,
+      biogenicCO2Tph: 41.2,
+      fossilCO2Tph: 25.3,
+      noxMgNm3: 18.5,
+      so2MgNm3: 2.1,
+      dustMgNm3: 0.4
+    };
+
+    function updateEngineeringModel(dt) {
+      if (simState.playing) {
+        simState.simClockSeconds += dt * simState.speed * 12;
+        simState.elapsed += dt * simState.speed;
+      }
+      const feed = simState.wasteFeedRate;
+      const lambda = simState.excessAirRatio;
+      const heatBias = simState.chpHeatBias / 100;
+      const fgcEff = simState.fgcEfficiency / 100;
+
+      const thermalInputMW = feed * 3.0;
+
+      simMetrics.furnaceTemp = Math.round(940 + (feed / 80) * 145 - (lambda - 1.2) * 95);
+      simMetrics.steamFlow = +(feed * 3.91).toFixed(1);
+      simMetrics.steamTemp = Math.round(432 + (feed / 80) * 10);
+      simMetrics.steamPressure = +(68.2 + (feed / 80) * 1.6).toFixed(1);
+      simMetrics.turbineRPM = simState.playing ? 3000 : 0;
+
+      const electricEff = 0.305 - heatBias * 0.045;
+      const thermalEff = 0.56 + heatBias * 0.21;
+      simMetrics.powerMWe = +(thermalInputMW * electricEff).toFixed(1);
+      simMetrics.heatMWth = +(thermalInputMW * thermalEff).toFixed(1);
+      simMetrics.netEfficiency = +((electricEff + thermalEff) * 100).toFixed(1);
+
+      simMetrics.bottomAshTph = +(feed * 0.17).toFixed(2);
+      simMetrics.metalsTph = +(feed * 0.02).toFixed(2);
+      simMetrics.flyAshTph = +(feed * 0.025).toFixed(2);
+      simMetrics.condensateM3h = +(feed * 0.203).toFixed(1);
+
+      simMetrics.totalCO2Tph = +(feed * 0.95).toFixed(1);
+      simMetrics.biogenicCO2Tph = +(simMetrics.totalCO2Tph * 0.62).toFixed(1);
+      simMetrics.fossilCO2Tph = +(simMetrics.totalCO2Tph * 0.38).toFixed(1);
+
+      const abatementFactor = (1 - fgcEff) / (1 - 0.994);
+      simMetrics.noxMgNm3 = +(18.5 * abatementFactor).toFixed(1);
+      simMetrics.so2MgNm3 = +(2.1 * abatementFactor).toFixed(2);
+      simMetrics.dustMgNm3 = +(0.4 * abatementFactor).toFixed(2);
+
+      if (simState.playing) {
+        simState.bunkerInventory = Math.max(8000, Math.min(21500,
+          14850 + Math.sin(simState.elapsed * 0.08) * 320 - (feed - 70) * 2.5
+        ));
+      }
+    }
+
+    // =========================================================================
+    // 3. KNOWLEDGE BASE FOR ALL 13 FACILITY SYSTEMS & GUIDED TOUR
+    // =========================================================================
+    const SYSTEM_DOCS = {
+      overview: {
+        id: 'overview',
+        num: '01',
+        name: 'Overview — CopenHill (Amager Bakke)',
+        badge: 'INTEGRATED CHP & RECREATION',
+        camPos: [148, 86, 132],
+        camTarget: [-8, 30, 0],
+        func: 'Next-generation Waste-to-Energy Combined Heat & Power (CHP) plant topped with a 450 m artificial ski slope, hiking park, and 85 m climbing wall.',
+        desc: 'Designed by Bjarke Ingels Group (BIG) and opened in 2019 for Amager Ressourcecenter (ARC), CopenHill replaces an aging 1970s incinerator on Copenhagen’s Amager waterfront. It processes ~440,000–560,000 tonnes of non-recyclable municipal and commercial waste annually from ~600,000 residents and 68,000 businesses.',
+        principle: 'Two parallel moving-grate incineration lines convert chemical energy in residual waste into 440 °C / 69.5 bar superheated steam, driving a shared extraction-condensing steam turbine and district heating condensers while 4-stage flue gas cleaning removes >99% of pollutants.',
+        specs: [
+          ['Footprint', '~200 m × 70 m (Approx.)'],
+          ['Summit Height', '85.0 m (Chimney: 124 m)'],
+          ['Process Lines', '2 × 35 t/h (70 t/h nominal)'],
+          ['Thermal Capacity', '2 × 112 MWth fuel input']
+        ],
+        connections: ['architecture', 'reception', 'rooftop', 'structure'],
+        getTelemetry: () => [
+          ['Total Waste Feed', `${simState.wasteFeedRate.toFixed(1)} t/h`],
+          ['Net Power Export', `${simMetrics.powerMWe} MWe`],
+          ['District Heating', `${simMetrics.heatMWth} MWth`],
+          ['Net CHP Efficiency', `${simMetrics.netEfficiency}%`]
+        ]
+      },
+      architecture: {
+        id: 'architecture',
+        num: '02',
+        name: 'Architecture & Aluminium Brick Façade',
+        badge: 'BIG ARCHITECTURAL ENVELOPE',
+        camPos: [115, 58, 118],
+        camTarget: [-12, 34, 4],
+        func: 'Stacked 3.3 m × 1.2 m anodized aluminium planter-bricks and full-height glazed slots unifying an industrial power plant with a public mountain.',
+        desc: 'Rather than hiding heavy industrial machinery behind a blank box, BIG wrapped the stepped steel frame in staggered brushed aluminium modules interspersed with vertical glazed curtain walls. Deep horizontal ledges hold soil planters for trees and shrubs along the lower façades.',
+        principle: 'The building’s iconic wedge geometry is directly dictated by the internal machinery heights arranged in process order from NE (+26 m) to SW (+85 m): Reception → Bunker → Furnaces → Boilers → Flue Gas Scrubbers.',
+        specs: [
+          ['Façade Module', '3.3 m × 1.2 m Aluminium'],
+          ['Roof Slope Range', '+26 m NE to +85 m SW'],
+          ['Glazing System', 'Triple-glazed curtain slots'],
+          ['Chimney Height', '~124 m (Slender steel)']
+        ],
+        connections: ['overview', 'structure', 'rooftop'],
+        getTelemetry: () => [
+          ['Roof Elevation Span', '26.0 m → 85.0 m'],
+          ['Interior Daylight Factor', 'Active (Glazed Slots)'],
+          ['Glass Elevator Position', `${Math.round(12 + (Math.sin(simState.elapsed * 0.25) * 0.5 + 0.5) * 68)} m`],
+          ['Façade State', simState.showFacade ? 'Installed' : 'Hidden (Cutaway)']
+        ]
+      },
+      reception: {
+        id: 'reception',
+        num: '03',
+        name: 'Waste Reception & Tipping Hall',
+        badge: 'STAGE 1 • LOGISTICS',
+        camPos: [122, 36, -54],
+        camTarget: [78, 12, -14],
+        func: 'Weighbridge, acoustic enclosed tipping hall, and 6 hydraulic tipping bays receiving 250–300 waste collection trucks daily.',
+        desc: 'Located at the lower NE end (X: +65 to +98 m), trucks pass over automatic weighbridges and radiation/hazardous-waste scanners before backing into fast-acting sealed tipping doors to discharge directly into the deep waste bunker.',
+        principle: 'Primary combustion air fans draw air continuously from the tipping hall and bunker, maintaining a slight negative pressure that prevents any odor or dust from escaping to the rooftop park.',
+        specs: [
+          ['Tipping Bays', '6 Automated Hydraulic Doors'],
+          ['Daily Deliveries', '~250–300 Trucks/day'],
+          ['Hall Ventilation', 'Negative-pressure air draw'],
+          ['Location', 'NE Wing (X: +65 to +98 m)']
+        ],
+        connections: ['overview', 'bunker'],
+        getTelemetry: () => [
+          ['Incoming Waste Rate', `${simState.wasteFeedRate.toFixed(1)} t/h`],
+          ['Active Tipping Bays', '6 / 6 Operational'],
+          ['Hall Negative Pressure', '-45 Pa (Odor Sealed)'],
+          ['Weighbridge Status', 'ONLINE • Auto-Log']
+        ]
+      },
+      bunker: {
+        id: 'bunker',
+        num: '04',
+        name: '22,000-Tonne Waste Bunker & Overhead Cranes',
+        badge: 'STAGE 2 • STORAGE & MIXING',
+        camPos: [76, 46, -56],
+        camTarget: [42, 20, -14],
+        func: 'Reinforced concrete storage vault (~50 m × 30 m × 36 m) with two automated overhead orange-peel grab cranes mixing and feeding waste.',
+        desc: 'The massive slip-formed concrete bunker holds ~22,000 tonnes of residual waste—enough to fuel both combustion lines continuously for over 10 days without deliveries. Two 14-tonne overhead gantry cranes operate autonomously from a central control pulpit.',
+        principle: 'Crane operators and automated algorithms blend wet, dry, high-calorific, and low-calorific waste piles to ensure homogeneous heating value before lifting 6–8 tonne loads into the two furnace feed hoppers.',
+        specs: [
+          ['Bunker Dimensions', '~50 m L × 30 m W × 36 m H'],
+          ['Storage Capacity', '~22,000 tonnes (~10 days)'],
+          ['Overhead Cranes', '2 × Automated Grab Bridges'],
+          ['Grab Payload', '~7.5 tonnes per lift']
+        ],
+        connections: ['reception', 'combustion'],
+        getTelemetry: () => [
+          ['Current Inventory', `${Math.round(simState.bunkerInventory).toLocaleString()} t (${(simState.bunkerInventory / 220).toFixed(1)}%)`],
+          ['Crane 1 (Line 1)', 'AUTO • Mixing / Feeding'],
+          ['Crane 2 (Line 2)', 'AUTO • Hopper Feed'],
+          ['Hopper Level L1 / L2', '84% / 81%']
+        ]
+      },
+      combustion: {
+        id: 'combustion',
+        num: '05',
+        name: 'Moving-Grate Combustion Furnaces (Lines 1 & 2)',
+        badge: 'STAGE 3 • THERMAL CONVERSION',
+        camPos: [34, 34, -52],
+        camTarget: [6, 15, -14],
+        func: 'Two parallel Babcock & Wilcox Vølund water-cooled moving-grate furnaces burning waste at 950–1,100 °C.',
+        desc: 'Waste descends through water-cooled feed chutes and is pushed by hydraulic rams onto inclined reciprocating grates composed of 24 rows of perforated alloy-steel grate bars. Residence time on the grate is 1.5–2 hours.',
+        principle: 'Preheated primary air enters beneath the grate zones to dry, volatilize, and burn the waste bed, while high-velocity secondary air nozzles ensure complete gas-phase burnout above 850 °C for >2 seconds to destroy dioxins.',
+        specs: [
+          ['Combustion Lines', '2 × Independent Moving Grates'],
+          ['Grate Architecture', '24 Rows Reciprocating Bars'],
+          ['Furnace Temperature', '950 – 1,100 °C'],
+          ['Residence Time', '1.5 – 2.0 Hours']
+        ],
+        connections: ['bunker', 'boilers', 'residues'],
+        getTelemetry: () => [
+          ['Line 1 Furnace Temp', `${simMetrics.furnaceTemp} °C`],
+          ['Line 2 Furnace Temp', `${simMetrics.furnaceTemp - 6} °C`],
+          ['Excess Air Ratio (λ)', `${simState.excessAirRatio.toFixed(2)}`],
+          ['Grate Stroke Rate', `${(8 + (simState.wasteFeedRate / 80) * 6).toFixed(1)} strokes/min`]
+        ]
+      },
+      boilers: {
+        id: 'boilers',
+        num: '06',
+        name: 'High-Efficiency Steam Boilers (Lines 1 & 2)',
+        badge: 'STAGE 4 • STEAM GENERATION',
+        camPos: [8, 48, -58],
+        camTarget: [-23, 30, -14],
+        func: 'Multi-pass vertical radiation and convection boilers generating superheated steam at 440 °C and 69.5 bar.',
+        desc: 'Rising up to ~55 m directly beneath the ascending roof slope, each boiler features three vertical radiation passes followed by a horizontal convection pass housing evaporator bundles, corrosion-resistant Inconel-clad superheaters, and economizers.',
+        principle: 'Hot flue gases cool from ~1,050 °C down to ~180 °C as they transfer thermal energy to pressurized boiler feedwater, producing high-enthalpy steam without external fossil fuel firing.',
+        specs: [
+          ['Steam Temperature', '440 °C (Superheated)'],
+          ['Steam Pressure', '69 – 70 bar'],
+          ['Boiler Passes', '3 Vertical + 1 Horizontal'],
+          ['Tower Elevation', 'Up to ~55 m (Approx.)']
+        ],
+        connections: ['combustion', 'turbine', 'fgc'],
+        getTelemetry: () => [
+          ['Total Steam Flow', `${simMetrics.steamFlow} t/h`],
+          ['Superheater Outlet', `${simMetrics.steamTemp} °C / ${simMetrics.steamPressure} bar`],
+          ['Boiler Drum Level', '+2 mm (Nominal)'],
+          ['Economizer Exit Gas', '182 °C']
+        ]
+      },
+      turbine: {
+        id: 'turbine',
+        num: '07',
+        name: 'Steam Turbine & Electrical Generator Hall',
+        badge: 'STAGE 5 • POWER GENERATION',
+        camPos: [82, 34, 58],
+        camTarget: [54, 15, 19],
+        func: 'High-efficiency extraction-condensing steam turbine coupled to a 3,000 RPM synchronous generator producing up to 63 MWe.',
+        desc: 'Positioned on the SE side of the facility (X: +25 to +85 m, Z: +6 to +32 m), the combined steam from Boilers 1 & 2 expands across multi-stage high- and low-pressure turbine blading, driving a hydrogen/water-cooled alternator and 10.5/132 kV step-up transformers.',
+        principle: 'Controlled steam extractions feed the district heating condensers at optimal pressure levels, maximizing overall thermodynamic energy recovery across seasonal heat demand.',
+        specs: [
+          ['Rated Electrical Output', '~63 MWe (Max Power Mode)'],
+          ['Synchronous Speed', '3,000 RPM (50 Hz Grid)'],
+          ['Inlet Steam Conditions', '440 °C / 69.5 bar'],
+          ['Grid Connection', '132 kV Underground Cable']
+        ],
+        connections: ['boilers', 'heating'],
+        getTelemetry: () => [
+          ['Rotor Speed', `${simMetrics.turbineRPM} RPM`],
+          ['Generator Output', `${simMetrics.powerMWe} MWe`],
+          ['Generator Stator Temp', '68.4 °C'],
+          ['132 kV Transformer Load', `${Math.round((simMetrics.powerMWe / 68) * 100)}%`]
+        ]
+      },
+      heating: {
+        id: 'heating',
+        num: '08',
+        name: 'District Heating Heat-Exchange Station',
+        badge: 'STAGE 6 • COPENHAGEN DISTRICT HEAT',
+        camPos: [32, 30, 56],
+        camTarget: [10, 12, 20],
+        func: 'Shell-and-tube steam condensers and heat pumps supplying up to 157–247 MWth of hot water to Greater Copenhagen’s district heating grid.',
+        desc: 'Located adjacent to the turbine hall (X: -5 to +25 m, Z: +8 to +32 m), dual district heating condensers and flue-gas heat pumps heat pressurized municipal return water from ~48 °C to ~95–110 °C for HOFOR’s regional network.',
+        principle: 'By condensing turbine exhaust steam directly into the Copenhagen district heating network and recovering latent condensation heat from flue gas moisture, CopenHill achieves >98% fuel energy utilization.',
+        specs: [
+          ['Thermal Output', '~157 MWth (up to 247 MWth peak)'],
+          ['Supply / Return Temp', '95–110 °C / 45–55 °C'],
+          ['Households Served', '~160,000 Copenhagen Homes'],
+          ['Network Operator', 'HOFOR / CTR District Grid']
+        ],
+        connections: ['turbine', 'fgc'],
+        getTelemetry: () => [
+          ['District Heat Export', `${simMetrics.heatMWth} MWth`],
+          ['Supply Header Temp', '104.5 °C'],
+          ['Return Header Temp', '49.2 °C'],
+          ['Circulation Flow', `${Math.round(simMetrics.heatMWth * 15.6)} m³/h`]
+        ]
+      },
+      fgc: {
+        id: 'fgc',
+        num: '09',
+        name: '4-Stage Flue Gas Cleaning & 124 m Chimney',
+        badge: 'STAGE 7 • EMISSION ABATEMENT',
+        camPos: [-64, 62, -66],
+        camTarget: [-66, 36, -15],
+        func: 'Advanced multi-stage gas purification (ESP → SCR DeNOx → Wet Acid/SO₂ Scrubbers → Condensing Scrubber) reducing emissions far below EU limits.',
+        desc: 'Occupying the tallest SW process bay (X: -88 to -38 m, rising to ~70 m), each line passes through: (1) Electrostatic Precipitators (ESP), (2) Selective Catalytic Reduction (SCR) DeNOx reactors, (3) 2-stage wet scrubbers for HCl, HF, Hg, and SO₂, and (4) Condensing scrubbers recovering latent heat before exiting the 124 m chimney.',
+        principle: 'Multi-stage chemical scrubbing and catalytic reduction neutralize acid gases, capture heavy metals and dioxins, and condense water vapor, making CopenHill one of the cleanest WtE plants globally.',
+        specs: [
+          ['Stage 1 & 2', 'ESP Dust + SCR Catalytic DeNOx'],
+          ['Stage 3 & 4', 'Wet Acid/SO₂ + Condensing Scrubber'],
+          ['Chimney Height', '~124 m Freestanding Steel'],
+          ['Abatement Efficiency', '>99.4% Pollutant Removal']
+        ],
+        connections: ['boilers', 'heating', 'water', 'residues'],
+        getTelemetry: () => [
+          ['Stack NOx', `${simMetrics.noxMgNm3} mg/Nm³ (Limit: 200)`],
+          ['Stack SO₂', `${simMetrics.so2MgNm3} mg/Nm³ (Limit: 50)`],
+          ['Stack Particulate Dust', `${simMetrics.dustMgNm3} mg/Nm³ (Limit: 10)`],
+          ['Plume Composition', 'Cleaned Saturated Water Vapor']
+        ]
+      },
+      water: {
+        id: 'water',
+        num: '10',
+        name: 'Industrial Wastewater Treatment Plant',
+        badge: 'STAGE 8 • ZERO-HARM WATER',
+        camPos: [-68, 28, 56],
+        camTarget: [-66, 10, 19],
+        func: 'Physicochemical neutralization, heavy-metal precipitation, lamella clarification, sand/activated-carbon filtration, and ammonia stripping.',
+        desc: 'Acidic scrubber blowdown and flue gas condensate are routed to the lower SW treatment hall (X: -88 to -45 m, Z: +6 to +32 m), where automated dosing skids neutralize pH, precipitate heavy metals into filter-pressed cake, and strip ammonia back to the SCR DeNOx unit.',
+        principle: 'Closed-loop internal reuse supplies ash quenching and scrubber makeup water, while purified excess condensate meets strict Øresund marine discharge standards.',
+        specs: [
+          ['Treatment Train', 'Neutralization → Lamella → Carbon'],
+          ['Dosing Reagents', 'Lime Milk, TMT-15, FeCl₃, Polymer'],
+          ['Sludge Dewatering', 'High-pressure Chamber Filter Press'],
+          ['Ammonia Recovery', 'Steam Stripper → SCR DeNOx']
+        ],
+        connections: ['fgc', 'residues'],
+        getTelemetry: () => [
+          ['Condensate Treated', `${simMetrics.condensateM3h} m³/h`],
+          ['Effluent pH', '7.2 pH (Neutralized)'],
+          ['Turbidity', '0.6 NTU'],
+          ['Filter Press Cycle', 'Filtering • 14.5 bar']
+        ]
+      },
+      residues: {
+        id: 'residues',
+        num: '11',
+        name: 'Bottom Ash (Slag) & Fly Ash Handling',
+        badge: 'STAGE 9 • CIRCULAR RESIDUES',
+        camPos: [18, 22, -48],
+        camTarget: [-18, 6, -12],
+        func: 'Segregated handling of quenched bottom ash (recycled as road base + metals) and hazardous ESP/scrubber fly ash in sealed silos.',
+        desc: 'At basement level (Y: 0–8 m), water-quenched bottom ash (slag) from the furnace grates travels on vibrating conveyors past magnetic and eddy-current separators that recover ferrous and non-ferrous metals. Fly ash from the ESPs is conveyed pneumatically in sealed pipes to airtight silos.',
+        principle: 'Strictly separating non-hazardous mineral bottom ash (~17% of waste mass) from hazardous air-pollution-control residues (~2.5%) enables ~90% material recycling of slag and metals.',
+        specs: [
+          ['Bottom Ash (Slag)', '~17% of input → Road Sub-base'],
+          ['Metal Recovery', 'Fe, Al, Cu, Zn Magnetic/Eddy'],
+          ['Fly Ash / APC Residue', '~2.5% → Sealed Pneumatic Silos'],
+          ['Segregation', '100% Isolated Conveyance']
+        ],
+        connections: ['combustion', 'fgc', 'water'],
+        getTelemetry: () => [
+          ['Bottom Ash Output', `${simMetrics.bottomAshTph} t/h`],
+          ['Recovered Metals', `${simMetrics.metalsTph} t/h`],
+          ['Fly Ash / APC Output', `${simMetrics.flyAshTph} t/h`],
+          ['Fly Ash Silo Fill', '54% (Sealed Negative Press.)']
+        ]
+      },
+      rooftop: {
+        id: 'rooftop',
+        num: '12',
+        name: 'Rooftop Ski Slope, Park & 85 m Climbing Wall',
+        badge: 'PUBLIC RECREATION LANDSCAPE',
+        camPos: [48, 92, 92],
+        camTarget: [-28, 52, 6],
+        func: '450 m year-round Neveplast dry ski slope, platter & carpet lifts, 7,000+ trees/shrubs, hiking trails, summit café, and 85 m climbing wall.',
+        desc: 'Designed with SLA landscape architects, the 10,000 m² green roof absorbs stormwater, reduces urban heat island effects, and hosts a biodiversity park with pine/willow groves, a 490 m running trail, a summit café at ~80 m, and the world’s tallest artificial climbing wall (85 m) on the SW façade.',
+        principle: 'A 7-layer engineered green roof system isolates the park’s root systems and irrigation from the industrial steel roof deck below while skiers carve down recyclable Neveplast bristles.',
+        specs: [
+          ['Ski Slope Length', '~450 m (Black / Blue / Green)'],
+          ['Ski Lifts', '1 Platter Tow + 3 Carpet Lifts'],
+          ['Climbing Wall', '~85 m High × 10 m Wide'],
+          ['Green Roof Layers', '7-Layer Engineered Biodiversity']
+        ],
+        connections: ['overview', 'architecture'],
+        getTelemetry: () => [
+          ['Ski Slope Status', 'OPEN • Neveplast Dry Turf'],
+          ['Platter & Carpet Lifts', 'RUNNING • 1.8 m/s'],
+          ['85 m Climbing Wall', 'OPEN • 4 Multi-Pitch Routes'],
+          ['Summit Café Elevation', '+81.5 m ASL']
+        ]
+      },
+      structure: {
+        id: 'structure',
+        num: '13',
+        name: 'Structural Frame, Bunker Vault & Mega-Trusses',
+        badge: 'CIVIL & STRUCTURAL ENGINEERING',
+        camPos: [104, 62, -74],
+        camTarget: [-12, 28, -4],
+        func: 'Heavy reinforced concrete raft foundations, slip-formed bunker shear walls, braced steel mega-columns, and long-span sloping roof trusses.',
+        desc: 'Built on reclaimed harbor fill at Refshaleøen, the building rests on deep-piled concrete foundations. The 36 m tall reinforced concrete waste bunker acts as the central seismic and wind-bracing core, supporting long-span steel space trusses that carry the sloping green roof and ski loads.',
+        principle: 'Steel mega-trusses span 35–40 m clear over the boiler and turbine halls so heavy overhead maintenance cranes can service boilers and turbine rotors without column obstructions.',
+        specs: [
+          ['Foundation System', 'Piled Reinforced Concrete Raft'],
+          ['Lateral Core', '36 m Slip-Formed Bunker Vault'],
+          ['Roof Structure', 'Long-Span Steel Space Trusses'],
+          ['Roof Live Load', 'Designed for Soil + Snow + Skiers']
+        ],
+        connections: ['architecture', 'bunker', 'boilers'],
+        getTelemetry: () => [
+          ['Bunker Wall Thickness', '1.20 m Reinforced Concrete'],
+          ['Max Roof Truss Span', '38.0 m Clear Span'],
+          ['Structural Steel Grade', 'S355 / S460 High-Strength'],
+          ['Structural Health', 'NOMINAL • Zero Drift']
+        ]
+      }
+    };
+
+    const TOUR_STEPS = [
+      { id: 'overview', label: '0 / 9 — Full Facility Overview' },
+      { id: 'reception', label: '1 / 9 — Truck Reception & Weighbridge' },
+      { id: 'bunker', label: '2 / 9 — 22,000 t Bunker & Grab Cranes' },
+      { id: 'combustion', label: '3 / 9 — Moving-Grate Furnaces (1,050 °C)' },
+      { id: 'boilers', label: '4 / 9 — Superheated Boilers (440 °C / 70 bar)' },
+      { id: 'turbine', label: '5 / 9 — Steam Turbine & 63 MWe Generator' },
+      { id: 'heating', label: '6 / 9 — Copenhagen District Heating (157 MWth)' },
+      { id: 'fgc', label: '7 / 9 — 4-Stage Flue Gas Cleaning & Chimney' },
+      { id: 'residues', label: '8 / 9 — Ash Recycling & Water Treatment' },
+      { id: 'rooftop', label: '9 / 9 — Rooftop Ski Slope, Park & 85 m Wall' }
+    ];
+
+    const VIEW_MODES = [
+      { id: 'EXTERIOR', label: '1. Exterior' },
+      { id: 'ROOFTOP', label: '2. Rooftop' },
+      { id: 'INTERIOR', label: '3. Interior' },
+      { id: 'FULL CROSS-SECTION', label: '4. Cross-Section' },
+      { id: 'EXPLODED VIEW', label: '5. Exploded' },
+      { id: 'INDUSTRIAL PROCESS', label: '6. Process' },
+      { id: 'STRUCTURAL VIEW', label: '7. Structural' },
+      { id: 'SYSTEM FLOW', label: '8. System Flow' },
+      { id: 'NIGHT MODE', label: '9. Night Mode' },
+      { id: 'FIRST-PERSON', label: '10. First-Person' }
+    ];
+
+    const FLOW_DEFINITIONS = [
+      { id: 'waste', name: 'Incoming Waste & Feed', color: '#a16207', hex: 0xa16207, desc: 'Trucks → Bunker → Grab Cranes → Feed Hoppers → Grate' },
+      { id: 'heat', name: 'Combustion Heat & Ember', color: '#f97316', hex: 0xf97316, desc: 'Moving Grate (1,050 °C) → Boiler Radiation Passes' },
+      { id: 'fluegas', name: 'Hot Untreated Flue Gas', color: '#ef4444', hex: 0xef4444, desc: 'Boiler Exit → ESP → SCR DeNOx → Wet Scrubbers' },
+      { id: 'water', name: 'Process & District Return Water', color: '#2563eb', hex: 0x2563eb, desc: 'Condensate & District Return (49 °C) → Boilers / Heat Exchangers' },
+      { id: 'steam', name: 'Superheated Steam (440 °C)', color: '#0284c7', hex: 0x0284c7, desc: 'Boiler Superheaters (69.5 bar) → Steam Header → Turbine' },
+      { id: 'electricity', name: 'Electrical Power (132 kV)', color: '#ca8a04', hex: 0xca8a04, desc: 'Generator → Step-Up Transformers → Switchgear → Grid' },
+      { id: 'ash', name: 'Bottom Slag & Fly Ash Residues', color: '#64748b', hex: 0x64748b, desc: 'Quenched Bottom Ash Conveyor & Sealed Fly Ash Silos' },
+      { id: 'clean', name: 'Treated Exhaust & District Supply', color: '#059669', hex: 0x059669, desc: 'Condensing Scrubber → 124 m Chimney & 105 °C District Heat' }
+    ];
+
+    // =========================================================================
+    // 4. PROCEDURAL HIGH-RESOLUTION PBR TEXTURES
+    // =========================================================================
+    function createBrushedAluminiumTextures() {
+      const w = 512, h = 512;
+      const diffCanvas = document.createElement('canvas');
+      diffCanvas.width = w; diffCanvas.height = h;
+      const dCtx = diffCanvas.getContext('2d');
+
+      const bumpCanvas = document.createElement('canvas');
+      bumpCanvas.width = w; bumpCanvas.height = h;
+      const bCtx = bumpCanvas.getContext('2d');
+
+      dCtx.fillStyle = '#b8c0c8';
+      dCtx.fillRect(0, 0, w, h);
+      bCtx.fillStyle = '#808080';
+      bCtx.fillRect(0, 0, w, h);
+
+      for (let i = 0; i < 4500; i++) {
+        const x = Math.random() * w;
+        const y = Math.random() * h;
+        const len = 15 + Math.random() * 65;
+        const shade = 175 + Math.floor(Math.random() * 45);
+        dCtx.fillStyle = `rgba(${shade},${shade + 4},${shade + 9},0.16)`;
+        dCtx.fillRect(x, y, 1, len);
+        bCtx.fillStyle = `rgba(${shade},${shade},${shade},0.22)`;
+        bCtx.fillRect(x, y, 1, len);
+      }
+
+      const rows = 4, cols = 2;
+      const rw = w / cols, rh = h / rows;
+      for (let r = 0; r < rows; r++) {
+        const offsetX = (r % 2) * (rw * 0.5);
+        for (let c = -1; c <= cols; c++) {
+          const bx = c * rw + offsetX;
+          const by = r * rh;
+          const tone = 182 + ((r * 7 + c * 13) % 24);
+          dCtx.fillStyle = `rgb(${tone}, ${tone + 5}, ${tone + 10})`;
+          dCtx.fillRect(bx + 3, by + 3, rw - 6, rh - 6);
+
+          dCtx.fillStyle = 'rgba(255,255,255,0.35)';
+          dCtx.fillRect(bx + 3, by + 3, rw - 6, 3);
+          bCtx.fillStyle = '#d8d8d8';
+          bCtx.fillRect(bx + 3, by + 3, rw - 6, rh - 6);
+
+          dCtx.strokeStyle = '#334155';
+          dCtx.lineWidth = 4;
+          dCtx.strokeRect(bx + 1, by + 1, rw - 2, rh - 2);
+          bCtx.strokeStyle = '#202020';
+          bCtx.lineWidth = 5;
+          bCtx.strokeRect(bx + 1, by + 1, rw - 2, rh - 2);
+        }
+      }
+
+      const map = new THREE.CanvasTexture(diffCanvas);
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 8;
+
+      const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+      bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+      bumpMap.anisotropy = 8;
+
+      return { map, bumpMap };
+    }
+
+    function createConcreteTextures() {
+      const w = 512, h = 512;
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+
+      ctx.fillStyle = '#7c8288';
+      ctx.fillRect(0, 0, w, h);
+
+      for (let i = 0; i < 16000; i++) {
+        const x = Math.random() * w;
+        const y = Math.random() * h;
+        const v = 95 + Math.floor(Math.random() * 55);
+        ctx.fillStyle = `rgba(${v},${v},${v + 2},0.22)`;
+        ctx.fillRect(x, y, 2, 2);
+      }
+
+      ctx.strokeStyle = 'rgba(45,50,56,0.45)';
+      ctx.lineWidth = 2;
+      for (let y = 0; y < h; y += 64) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+      for (let x = 0; x < w; x += 128) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(35,40,45,0.6)';
+      for (let y = 32; y < h; y += 64) {
+        for (let x = 32; x < w; x += 64) {
+          ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+
+      const map = new THREE.CanvasTexture(c);
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.repeat.set(4, 4);
+      return map;
+    }
+
+    function createWasteTexture() {
+      const w = 512, h = 512;
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#3f382f';
+      ctx.fillRect(0, 0, w, h);
+
+      const palette = ['#57534e', '#78716c', '#92400e', '#1e3a8a', '#b91c1c', '#d97706', '#365314', '#cbd5e1', '#44403c'];
+      for (let i = 0; i < 6500; i++) {
+        ctx.fillStyle = palette[Math.floor(Math.random() * palette.length)];
+        const x = Math.random() * w;
+        const y = Math.random() * h;
+        const rw = 3 + Math.random() * 14;
+        const rh = 2 + Math.random() * 10;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(Math.random() * Math.PI);
+        ctx.fillRect(-rw / 2, -rh / 2, rw, rh);
+        ctx.restore();
+      }
+      const map = new THREE.CanvasTexture(c);
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.repeat.set(3, 3);
+      return map;
+    }
+
+    function createSkiSlopeTexture() {
+      const w = 512, h = 512;
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+
+      const grad = ctx.createLinearGradient(0, 0, w, 0);
+      grad.addColorStop(0, '#4d7c0f');
+      grad.addColorStop(0.12, '#65a30d');
+      grad.addColorStop(0.5, '#84cc16');
+      grad.addColorStop(0.88, '#65a30d');
+      grad.addColorStop(1, '#4d7c0f');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x < w; x += 8) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      }
+      for (let y = 0; y < h; y += 8) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+
+      ctx.strokeStyle = 'rgba(240, 253, 244, 0.35)';
+      ctx.lineWidth = 3;
+      for (let k = 0; k < 6; k++) {
+        ctx.beginPath();
+        const startX = 110 + k * 55;
+        ctx.moveTo(startX, 0);
+        ctx.bezierCurveTo(startX + 45, h * 0.33, startX - 45, h * 0.66, startX + 10, h);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(8, 0, 6, h);
+      ctx.fillRect(w - 14, 0, 6, h);
+
+      const map = new THREE.CanvasTexture(c);
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.repeat.set(1, 18);
+      return map;
+    }
+
+    function createCombustionTexture() {
+      const w = 256, h = 256;
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+
+      const grad = ctx.createLinearGradient(0, 0, w, 0);
+      grad.addColorStop(0, '#451a03');
+      grad.addColorStop(0.28, '#ea580c');
+      grad.addColorStop(0.55, '#fef08a');
+      grad.addColorStop(0.82, '#dc2626');
+      grad.addColorStop(1, '#292524');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      for (let i = 0; i < 1800; i++) {
+        const x = Math.random() * w;
+        const y = Math.random() * h;
+        const hot = x > w * 0.22 && x < w * 0.78;
+        ctx.fillStyle = hot
+          ? (Math.random() > 0.4 ? 'rgba(255,251,235,0.65)' : 'rgba(249,115,22,0.7)')
+          : 'rgba(28,25,23,0.65)';
+        ctx.fillRect(x, y, 4 + Math.random() * 8, 2 + Math.random() * 5);
+      }
+
+      const map = new THREE.CanvasTexture(c);
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.colorSpace = THREE.SRGBColorSpace;
+      return map;
+    }
+
+    // =========================================================================
+    // 5. THREE.JS SCENE, RENDERER, PMREM LIGHTING & CLIPPING PLANES
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.localClippingEnabled = true;
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x9ec5e6);
+    scene.fog = new THREE.FogExp2(0xa8cce8, 0.00115);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.5, 2500);
+    camera.position.set(148, 86, 132);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxDistance = 520;
+    controls.minDistance = 4;
+    controls.maxPolarAngle = Math.PI * 0.492;
+    controls.target.set(-8, 30, 0);
+
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    scene.environmentIntensity = 0.65;
+
+    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x334155, 0.85);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfffbeb, 2.35);
+    sunLight.position.set(140, 195, 135);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 20;
+    sunLight.shadow.camera.far = 520;
+    sunLight.shadow.camera.left = -145;
+    sunLight.shadow.camera.right = 145;
+    sunLight.shadow.camera.top = 145;
+    sunLight.shadow.camera.bottom = -145;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.65);
+    rimLight.position.set(-140, 90, -120);
+    scene.add(rimLight);
+
+    const interiorLights = [];
+    const lightCoords = [
+      [78, 18, -14, 0xffedd5, 35],
+      [42, 28, -14, 0xfef3c7, 45],
+      [4, 22, -14, 0xffedd5, 35],
+      [-23, 35, -14, 0xe0f2fe, 45],
+      [-64, 42, -14, 0xe0f2fe, 45],
+      [54, 22, 20, 0xfef9c3, 45],
+      [10, 18, 20, 0xe0f2fe, 35],
+      [-94, 78, 22, 0x38bdf8, 40]
+    ];
+    lightCoords.forEach(([lx, ly, lz, col, dist]) => {
+      const pt = new THREE.PointLight(col, 1.4, dist, 1.4);
+      pt.position.set(lx, ly, lz);
+      scene.add(pt);
+      interiorLights.push(pt);
+    });
+
+    const activeClipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
+    const buildingClippingPlanes = [];
+
+    const sectionIndicatorGroup = new THREE.Group();
+    const secPlaneMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(212, 92),
+      new THREE.MeshBasicMaterial({
+        color: 0x0284c7, transparent: true, opacity: 0.08,
+        side: THREE.DoubleSide, depthWrite: false
+      })
+    );
+    const secBorderEdges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.PlaneGeometry(212, 92)),
+      new THREE.LineBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.85 })
+    );
+    sectionIndicatorGroup.add(secPlaneMesh, secBorderEdges);
+    sectionIndicatorGroup.visible = false;
+    scene.add(sectionIndicatorGroup);
+
+    // =========================================================================
+    // 6. SHARED PBR MATERIALS & INTERACTIVE SELECTION REGISTRY
+    // =========================================================================
+    const aluTex = createBrushedAluminiumTextures();
+    const concreteMap = createConcreteTextures();
+    const wasteMap = createWasteTexture();
+    const skiMap = createSkiSlopeTexture();
+    const combustionMap = createCombustionTexture();
+
+    const MAT = {
+      aluBrick: new THREE.MeshStandardMaterial({
+        map: aluTex.map,
+        bumpMap: aluTex.bumpMap,
+        bumpScale: 0.14,
+        metalness: 0.84,
+        roughness: 0.32,
+        clippingPlanes: buildingClippingPlanes,
+        clipShadows: true
+      }),
+      curtainGlass: new THREE.MeshPhysicalMaterial({
+        color: 0x93c5fd,
+        metalness: 0.1,
+        roughness: 0.08,
+        transmission: 0.68,
+        transparent: true,
+        opacity: 0.52,
+        ior: 1.52,
+        reflectivity: 0.9,
+        side: THREE.DoubleSide,
+        clippingPlanes: buildingClippingPlanes
+      }),
+      concrete: new THREE.MeshStandardMaterial({
+        map: concreteMap,
+        roughness: 0.86,
+        metalness: 0.05,
+        clippingPlanes: buildingClippingPlanes,
+        clipShadows: true
+      }),
+      steelDark: new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        metalness: 0.78,
+        roughness: 0.36,
+        clippingPlanes: buildingClippingPlanes
+      }),
+      steelGalv: new THREE.MeshStandardMaterial({
+        color: 0x94a3b8,
+        metalness: 0.82,
+        roughness: 0.28,
+        clippingPlanes: buildingClippingPlanes
+      }),
+      stainless: new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        metalness: 0.92,
+        roughness: 0.18
+      }),
+      boilerBlue: new THREE.MeshStandardMaterial({
+        color: 0x1d4ed8,
+        metalness: 0.55,
+        roughness: 0.38
+      }),
+      boilerCladding: new THREE.MeshStandardMaterial({
+        color: 0x475569,
+        metalness: 0.72,
+        roughness: 0.34
+      }),
+      turbineTeal: new THREE.MeshStandardMaterial({
+        color: 0x0f766e,
+        metalness: 0.62,
+        roughness: 0.32
+      }),
+      copper: new THREE.MeshStandardMaterial({
+        color: 0xd97706,
+        metalness: 0.88,
+        roughness: 0.24
+      }),
+      safetyYellow: new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        metalness: 0.35,
+        roughness: 0.42
+      }),
+      pipeRed: new THREE.MeshStandardMaterial({
+        color: 0xdc2626,
+        metalness: 0.4,
+        roughness: 0.35
+      }),
+      pipeBlue: new THREE.MeshStandardMaterial({
+        color: 0x2563eb,
+        metalness: 0.4,
+        roughness: 0.35
+      }),
+      pipeGreen: new THREE.MeshStandardMaterial({
+        color: 0x059669,
+        metalness: 0.45,
+        roughness: 0.35
+      }),
+      waste: new THREE.MeshStandardMaterial({
+        map: wasteMap,
+        bumpMap: wasteMap,
+        bumpScale: 0.25,
+        roughness: 0.92,
+        metalness: 0.04
+      }),
+      ember: new THREE.MeshStandardMaterial({
+        map: combustionMap,
+        emissiveMap: combustionMap,
+        emissive: new THREE.Color(0xff5500),
+        emissiveIntensity: 2.2,
+        roughness: 0.7
+      }),
+      skiTurf: new THREE.MeshStandardMaterial({
+        map: skiMap,
+        roughness: 0.65,
+        metalness: 0.05,
+        side: THREE.DoubleSide,
+        clippingPlanes: buildingClippingPlanes
+      }),
+      parkGrass: new THREE.MeshStandardMaterial({
+        color: 0x3f6212,
+        roughness: 0.88,
+        metalness: 0.02,
+        side: THREE.DoubleSide,
+        clippingPlanes: buildingClippingPlanes
+      }),
+      timberDeck: new THREE.MeshStandardMaterial({
+        color: 0x92400e,
+        roughness: 0.78,
+        metalness: 0.05,
+        clippingPlanes: buildingClippingPlanes
+      })
+    };
+
+    const interactiveMeshes = [];
+    const systemGroups = {};
+
+    function registerSystemGroup(systemId, label) {
+      const grp = new THREE.Group();
+      grp.name = systemId;
+      grp.userData = { systemId, label };
+      systemGroups[systemId] = grp;
+      scene.add(grp);
+      return grp;
+    }
+
+    function tagSelectable(obj, systemId, label) {
+      obj.traverse((child) => {
+        if (child.isMesh) {
+          child.userData.systemId = systemId;
+          child.userData.label = label;
+          interactiveMeshes.push(child);
+        }
+      });
+    }
+
+    const grpEnvironment = registerSystemGroup('environment', 'Copenhagen Waterfront & Harbor');
+    const grpStructure   = registerSystemGroup('structure', 'Structural Frame & Concrete Core');
+    const grpFacade      = registerSystemGroup('facade', 'Aluminium Brick Façade');
+    const grpGlazing     = registerSystemGroup('glazing', 'Curtain-Wall Glazing');
+    const grpRoofStruct  = registerSystemGroup('roofstruct', 'Sloping Roof Deck & Mega-Trusses');
+    const grpRooftop     = registerSystemGroup('rooftop', 'Rooftop Ski Slope, Park & 85 m Wall');
+    const grpReception   = registerSystemGroup('reception', 'Waste Reception & Tipping Hall');
+    const grpBunker      = registerSystemGroup('bunker', '22,000 t Waste Bunker & Grab Cranes');
+    const grpCombustion  = registerSystemGroup('combustion', 'Moving-Grate Furnaces (Lines 1 & 2)');
+    const grpBoilers     = registerSystemGroup('boilers', 'High-Pressure Steam Boilers (Lines 1 & 2)');
+    const grpTurbine     = registerSystemGroup('turbine', 'Steam Turbine & 63 MWe Generator');
+    const grpHeating     = registerSystemGroup('heating', 'District Heating Heat Exchangers');
+    const grpFGC         = registerSystemGroup('fgc', '4-Stage Flue Gas Cleaning & 124 m Chimney');
+    const grpWater       = registerSystemGroup('water', 'Wastewater Treatment Plant');
+    const grpResidues    = registerSystemGroup('residues', 'Bottom Ash & Fly Ash Handling');
+    const grpFlows       = new THREE.Group();
+    grpFlows.visible = false;
+    scene.add(grpFlows);
+
+    // =========================================================================
+    // 7. BUILD ENVIRONMENT — COPENHAGEN REFSHALEØEN WATERFRONT & HARBOR
+    // =========================================================================
+    let harborWaterMesh;
+    const horizonTurbines = [];
+    const streetLamps = [];
+
+    function buildEnvironment() {
+      const peninsulaGeo = new THREE.BoxGeometry(360, 4, 240);
+      const peninsula = new THREE.Mesh(peninsulaGeo, new THREE.MeshStandardMaterial({
+        color: 0x334155, roughness: 0.88, metalness: 0.08
+      }));
+      peninsula.position.set(10, -2.02, 0);
+      peninsula.receiveShadow = true;
+      grpEnvironment.add(peninsula);
+
+      const quayCoping = new THREE.Mesh(
+        new THREE.BoxGeometry(362, 0.7, 2.2),
+        MAT.concrete
+      );
+      quayCoping.position.set(10, 0.15, 119.5);
+      grpEnvironment.add(quayCoping);
+
+      const bollardGeo = new THREE.CylinderGeometry(0.28, 0.35, 0.85, 12);
+      for (let bx = -150; bx <= 170; bx += 22) {
+        const b = new THREE.Mesh(bollardGeo, MAT.safetyYellow);
+        b.position.set(bx, 0.7, 119.5);
+        grpEnvironment.add(b);
+      }
+
+      const waterGeo = new THREE.PlaneGeometry(2400, 2400, 64, 64);
+      waterGeo.rotateX(-Math.PI / 2);
+      const waterMat = new THREE.MeshStandardMaterial({
+        color: 0x0c4a6e,
+        roughness: 0.16,
+        metalness: 0.85
+      });
+      harborWaterMesh = new THREE.Mesh(waterGeo, waterMat);
+      harborWaterMesh.position.y = -0.85;
+      harborWaterMesh.receiveShadow = true;
+      grpEnvironment.add(harborWaterMesh);
+
+      const roadMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+      const northRoad = new THREE.Mesh(new THREE.BoxGeometry(310, 0.08, 14), roadMat);
+      northRoad.position.set(10, 0.02, -52);
+      northRoad.receiveShadow = true;
+      grpEnvironment.add(northRoad);
+
+      const eastApron = new THREE.Mesh(new THREE.BoxGeometry(48, 0.08, 96), roadMat);
+      eastApron.position.set(122, 0.02, -10);
+      eastApron.receiveShadow = true;
+      grpEnvironment.add(eastApron);
+
+      const southPromenade = new THREE.Mesh(new THREE.BoxGeometry(260, 0.08, 12), roadMat);
+      southPromenade.position.set(0, 0.02, 52);
+      southPromenade.receiveShadow = true;
+      grpEnvironment.add(southPromenade);
+
+      const wbDeck = new THREE.Mesh(new THREE.BoxGeometry(18, 0.25, 4.5), MAT.steelGalv);
+      wbDeck.position.set(122, 0.14, -44);
+      const wbBooth = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.0, 2.6), MAT.aluBrick);
+      wbBooth.position.set(117.5, 1.5, -44);
+      const wbGlass = new THREE.Mesh(new THREE.BoxGeometry(3.5, 1.3, 2.7), MAT.curtainGlass);
+      wbGlass.position.set(117.5, 2.0, -44);
+      grpEnvironment.add(wbDeck, wbBooth, wbGlass);
+
+      const poleGeo = new THREE.CylinderGeometry(0.1, 0.16, 8.5, 8);
+      const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      const bulbGeo = new THREE.SphereGeometry(0.28, 8, 8);
+      for (let lx = -110; lx <= 130; lx += 30) {
+        [ -44.5, 45.5 ].forEach((lz) => {
+          const pole = new THREE.Mesh(poleGeo, MAT.steelDark);
+          pole.position.set(lx, 4.25, lz);
+          const bulb = new THREE.Mesh(bulbGeo, bulbMat);
+          bulb.position.set(lx, 8.5, lz);
+          grpEnvironment.add(pole, bulb);
+          streetLamps.push(bulb);
+        });
+      }
+
+      const towerGeo = new THREE.CylinderGeometry(0.8, 1.8, 68, 12);
+      const bladeGeo = new THREE.BoxGeometry(0.9, 34, 0.25);
+      bladeGeo.translate(0, 17, 0);
+      for (let i = 0; i < 7; i++) {
+        const wtGroup = new THREE.Group();
+        const angle = -0.35 + i * 0.12;
+        wtGroup.position.set(Math.cos(angle) * 680, 0, Math.sin(angle) * 680 - 180);
+        const tower = new THREE.Mesh(towerGeo, MAT.stainless);
+        tower.position.y = 34;
+        const rotor = new THREE.Group();
+        rotor.position.set(0, 68, 1.5);
+        for (let b = 0; b < 3; b++) {
+          const blade = new THREE.Mesh(bladeGeo, MAT.stainless);
+          blade.rotation.z = (b * Math.PI * 2) / 3;
+          rotor.add(blade);
+        }
+        wtGroup.add(tower, rotor);
+        grpEnvironment.add(wtGroup);
+        horizonTurbines.push(rotor);
+      }
+    }
+
+    // =========================================================================
+    // 8. BUILD STRUCTURAL FRAME, CONCRETE BUNKER CORE & ROOF MEGA-TRUSSES
+    // =========================================================================
+    function buildStructuralSystem() {
+      const foundation = new THREE.Mesh(new THREE.BoxGeometry(202, 1.2, 72), MAT.concrete);
+      foundation.position.set(0, -0.55, 0);
+      foundation.receiveShadow = true;
+      grpStructure.add(foundation);
+
+      const bunkerLength = 43, bunkerWidth = 33, bunkerHeight = 36;
+      const bunkerCenterX = 43.5, bunkerCenterZ = -14.5;
+
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(bunkerLength, bunkerHeight, 1.2), MAT.concrete);
+      backWall.position.set(bunkerCenterX, bunkerHeight / 2, -31);
+      backWall.castShadow = true; backWall.receiveShadow = true;
+
+      const frontWall = new THREE.Mesh(new THREE.BoxGeometry(bunkerLength, bunkerHeight, 1.2), MAT.concrete);
+      frontWall.position.set(bunkerCenterX, bunkerHeight / 2, 2);
+      frontWall.castShadow = true; frontWall.receiveShadow = true;
+
+      const westWall = new THREE.Mesh(new THREE.BoxGeometry(1.2, bunkerHeight, bunkerWidth), MAT.concrete);
+      westWall.position.set(22, bunkerHeight / 2, bunkerCenterZ);
+
+      const eastWall = new THREE.Mesh(new THREE.BoxGeometry(1.2, 14, bunkerWidth), MAT.concrete);
+      eastWall.position.set(65, 7, bunkerCenterZ);
+
+      grpStructure.add(backWall, frontWall, westWall, eastWall);
+
+      const colPositionsX = [-98, -80, -60, -40, -20, 0, 20, 44, 66, 84, 98];
+      const colPositionsZ = [-33.5, -17, 1.5, 18, 33.5];
+
+      colPositionsX.forEach((cx) => {
+        colPositionsZ.forEach((cz) => {
+          if (cx > 23 && cx < 64 && cz > -30 && cz < 1) return;
+          const h = getRoofHeight(cx, cz) - 1.2;
+          const col = new THREE.Mesh(new THREE.BoxGeometry(0.95, h, 0.95), MAT.steelDark);
+          col.position.set(cx, h / 2, cz);
+          col.castShadow = true;
+          grpStructure.add(col);
+        });
+
+        const hLeft = getRoofHeight(cx, -34) - 1.0;
+        const hRight = getRoofHeight(cx, 34) - 1.0;
+        const spanLen = 68.5;
+        const angle = Math.atan2(hRight - hLeft, spanLen);
+        const midY = (hLeft + hRight) / 2;
+
+        const topChord = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.7, spanLen), MAT.steelDark);
+        topChord.position.set(cx, midY, 0);
+        topChord.rotation.x = -angle;
+
+        const botChord = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.7, spanLen), MAT.steelDark);
+        botChord.position.set(cx, midY - 2.6, 0);
+        botChord.rotation.x = -angle;
+
+        grpRoofStruct.add(topChord, botChord);
+
+        for (let wz = -30; wz <= 30; wz += 6) {
+          const wy = getRoofHeight(cx, wz) - 2.3;
+          const strut = new THREE.Mesh(new THREE.BoxGeometry(0.35, 2.7, 0.35), MAT.steelGalv);
+          strut.position.set(cx, wy, wz);
+          strut.rotation.z = (wz % 12 === 0) ? 0.35 : -0.35;
+          grpRoofStruct.add(strut);
+        }
+      });
+
+      const turbineDeck = new THREE.Mesh(new THREE.BoxGeometry(62, 0.9, 28), MAT.concrete);
+      turbineDeck.position.set(55, 8.8, 19);
+      turbineDeck.receiveShadow = true;
+      grpStructure.add(turbineDeck);
+
+      [14.5, 20.5].forEach((fy) => {
+        const adminSlab = new THREE.Mesh(new THREE.BoxGeometry(38, 0.65, 22), MAT.concrete);
+        adminSlab.position.set(76, fy, 21);
+        grpStructure.add(adminSlab);
+      });
+
+      tagSelectable(grpStructure, 'structure', 'Structural Frame & Concrete Bunker Core');
+      tagSelectable(grpRoofStruct, 'structure', 'Sloping Steel Roof Mega-Trusses');
+    }
+
+    // =========================================================================
+    // 9. BUILD ICONIC BIG STACKED ALUMINIUM BRICK FAÇADE & GLAZING
+    // =========================================================================
+    function buildArchitecturalEnvelope() {
+      const brickDepth = 1.15;
+
+      function buildLongitudinalWall(zPos) {
+        const segLen = 5.0;
+        for (let x = -97.5; x <= 97.5; x += segLen) {
+          const roofH = getRoofHeight(x, zPos);
+          const bayIndex = Math.round((x + 100) / segLen);
+          const isGlazedSlot = (bayIndex % 4 === 2) && (x > -88 && x < 92);
+
+          if (isGlazedSlot) {
+            const glassMesh = new THREE.Mesh(
+              new THREE.BoxGeometry(segLen - 0.25, roofH - 1.2, 0.35),
+              MAT.curtainGlass
+            );
+            glassMesh.position.set(x, (roofH - 1.2) / 2, zPos);
+            grpGlazing.add(glassMesh);
+
+            const mullion = new THREE.Mesh(
+              new THREE.BoxGeometry(0.28, roofH - 1.0, 0.65),
+              MAT.steelDark
+            );
+            mullion.position.set(x - segLen / 2, (roofH - 1.0) / 2, zPos);
+            grpFacade.add(mullion);
+          } else {
+            const wallH = roofH - 0.6;
+            const wallMesh = new THREE.Mesh(
+              new THREE.BoxGeometry(segLen + 0.04, wallH, brickDepth),
+              MAT.aluBrick
+            );
+            wallMesh.position.set(x, wallH / 2, zPos);
+            wallMesh.castShadow = true;
+            wallMesh.receiveShadow = true;
+            grpFacade.add(wallMesh);
+
+            for (let py = 6.4; py < wallH - 3.0; py += 6.4) {
+              const ledge = new THREE.Mesh(
+                new THREE.BoxGeometry(segLen + 0.08, 0.45, brickDepth + 0.65),
+                MAT.steelGalv
+              );
+              ledge.position.set(x, py, zPos + (zPos > 0 ? 0.32 : -0.32));
+              grpFacade.add(ledge);
+            }
+          }
+        }
+      }
+
+      buildLongitudinalWall(-34.6);
+      buildLongitudinalWall(34.6);
+
+      function buildTransverseWall(xPos) {
+        const segW = 5.0;
+        for (let z = -32.5; z <= 32.5; z += segW) {
+          const roofH = getRoofHeight(xPos, z);
+          if (xPos > 0 && z < 4) {
+            const upperH = roofH - 7.5;
+            const upperWall = new THREE.Mesh(
+              new THREE.BoxGeometry(brickDepth, upperH, segW + 0.04),
+              MAT.aluBrick
+            );
+            upperWall.position.set(xPos, 7.5 + upperH / 2, z);
+            upperWall.castShadow = true;
+            grpFacade.add(upperWall);
+            continue;
+          }
+
+          if (xPos > 0 && z > 12 && z < 28) {
+            const glass = new THREE.Mesh(
+              new THREE.BoxGeometry(0.35, roofH - 1.2, segW - 0.2),
+              MAT.curtainGlass
+            );
+            glass.position.set(xPos, (roofH - 1.2) / 2, z);
+            grpGlazing.add(glass);
+          } else {
+            const wall = new THREE.Mesh(
+              new THREE.BoxGeometry(brickDepth, roofH - 0.5, segW + 0.04),
+              MAT.aluBrick
+            );
+            wall.position.set(xPos, (roofH - 0.5) / 2, z);
+            wall.castShadow = true;
+            wall.receiveShadow = true;
+            grpFacade.add(wall);
+          }
+        }
+      }
+
+      buildTransverseWall(-99.6);
+      buildTransverseWall(99.6);
+
+      const roofGeo = new THREE.PlaneGeometry(200, 70, 80, 28);
+      roofGeo.rotateX(-Math.PI / 2);
+      const posAttr = roofGeo.attributes.position;
+      for (let i = 0; i < posAttr.count; i++) {
+        const vx = posAttr.getX(i);
+        const vz = posAttr.getZ(i);
+        posAttr.setY(i, getRoofHeight(vx, vz) - 0.35);
+      }
+      roofGeo.computeVertexNormals();
+      const roofDeckMesh = new THREE.Mesh(roofGeo, MAT.steelDark);
+      roofDeckMesh.receiveShadow = true;
+      grpRoofStruct.add(roofDeckMesh);
+
+      tagSelectable(grpFacade, 'architecture', 'Stacked Aluminium Brick Façade');
+      tagSelectable(grpGlazing, 'architecture', 'Vertical Glazed Curtain-Wall Slots');
+    }
+
+    // =========================================================================
+    // 10. BUILD COMPLETE INTERACTIVE ROOFTOP RECREATIONAL LANDSCAPE
+    // =========================================================================
+    const animatedSkiers = [];
+    const platterCarriers = [];
+    let glassElevatorCabin;
+    let treeInstancedMesh;
+    const treeDummy = new THREE.Object3D();
+    const treeBaseTransforms = [];
+
+    function buildRooftopLandscape() {
+      const segX = 120, segZ = 48;
+      const parkGeo = new THREE.PlaneGeometry(199, 69, segX, segZ);
+      parkGeo.rotateX(-Math.PI / 2);
+      const pPos = parkGeo.attributes.position;
+      for (let i = 0; i < pPos.count; i++) {
+        const vx = pPos.getX(i);
+        const vz = pPos.getZ(i);
+        const baseH = getRoofHeight(vx, vz);
+        const slopeCenter = getSkiSlopeCenterZ(vx);
+        const distFromSlope = Math.abs(vz - slopeCenter);
+        const berm = distFromSlope > 11 ? Math.sin(vx * 0.09) * Math.cos(vz * 0.14) * 1.15 : -0.18;
+        pPos.setY(i, baseH + Math.max(0.05, berm));
+      }
+      parkGeo.computeVertexNormals();
+      const parkMesh = new THREE.Mesh(parkGeo, MAT.parkGrass);
+      parkMesh.receiveShadow = true;
+      grpRooftop.add(parkMesh);
+
+      const skiSegs = 120;
+      const skiWidth = 17.5;
+      const skiGeo = new THREE.PlaneGeometry(196, skiWidth, skiSegs, 6);
+      skiGeo.rotateX(-Math.PI / 2);
+      const sPos = skiGeo.attributes.position;
+      for (let i = 0; i < sPos.count; i++) {
+        const vx = sPos.getX(i);
+        const localZ = sPos.getZ(i);
+        const centerZ = getSkiSlopeCenterZ(vx);
+        const worldZ = centerZ + localZ;
+        const edgeBank = Math.pow(localZ / (skiWidth / 2), 2) * 0.45;
+        sPos.setZ(i, worldZ);
+        sPos.setY(i, getRoofHeight(vx, worldZ) + 0.16 + edgeBank);
+      }
+      skiGeo.computeVertexNormals();
+      const skiSlopeMesh = new THREE.Mesh(skiGeo, MAT.skiTurf);
+      skiSlopeMesh.receiveShadow = true;
+      grpRooftop.add(skiSlopeMesh);
+
+      const gateRedMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 });
+      const gateBlueMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.4 });
+      const poleGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.9, 6);
+
+      for (let sx = -84; sx <= 84; sx += 14) {
+        const cz = getSkiSlopeCenterZ(sx);
+        const sideOffset = ((Math.round(sx / 14) % 2 === 0) ? 3.2 : -3.2);
+        const gz = cz + sideOffset;
+        const gy = getRoofHeight(sx, gz) + 0.95;
+        const gatePole = new THREE.Mesh(poleGeo, sideOffset > 0 ? gateRedMat : gateBlueMat);
+        gatePole.position.set(sx, gy, gz);
+        grpRooftop.add(gatePole);
+
+        if (Math.round(sx) % 28 === 0) {
+          [-9.2, 9.2].forEach((edgeZ) => {
+            const fz = cz + edgeZ;
+            const fy = getRoofHeight(sx, fz);
+            const floodPost = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 5.5, 8), MAT.steelDark);
+            floodPost.position.set(sx, fy + 2.75, fz);
+            const lampHead = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.35, 0.5), new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
+            lampHead.position.set(sx, fy + 5.5, fz);
+            grpRooftop.add(floodPost, lampHead);
+          });
+        }
+      }
+
+      for (let rx = -98; rx <= 98; rx += 8) {
+        [-34.2, 34.2].forEach((rz) => {
+          const ry = getRoofHeight(rx, rz);
+          const railPost = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.35, 0.12), MAT.steelDark);
+          railPost.position.set(rx, ry + 0.68, rz);
+          const topBar = new THREE.Mesh(new THREE.BoxGeometry(8.05, 0.08, 0.12), MAT.stainless);
+          topBar.position.set(rx, ry + 1.35, rz);
+          grpRooftop.add(railPost, topBar);
+        });
+      }
+
+      const jacketColors = [0xef4444, 0x38bdf8, 0xf59e0b, 0xec4899, 0xa855f7, 0x10b981];
+      for (let i = 0; i < 8; i++) {
+        const skier = new THREE.Group();
+        const legs = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.85, 0.35), MAT.steelDark);
+        legs.position.y = 0.5;
+        const torso = new THREE.Mesh(
+          new THREE.BoxGeometry(0.55, 0.75, 0.38),
+          new THREE.MeshStandardMaterial({ color: jacketColors[i % jacketColors.length], roughness: 0.45 })
+        );
+        torso.position.y = 1.25;
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), MAT.stainless);
+        head.position.y = 1.82;
+        const skis = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.06, 0.55), MAT.safetyYellow);
+        skis.position.y = 0.08;
+        skier.add(legs, torso, head, skis);
+        grpRooftop.add(skier);
+        animatedSkiers.push({ mesh: skier, phase: i / 8, carveOffset: (i % 3 - 1) * 2.2 });
+      }
+
+      const liftStartX = 12, liftEndX = -90;
+      const liftZ = -18.5;
+      for (let px = liftEndX; px <= liftStartX; px += 20.4) {
+        const py = getRoofHeight(px, liftZ);
+        const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 6.5, 10), MAT.steelGalv);
+        pylon.position.set(px, py + 3.25, liftZ);
+        const crossArm = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, 2.8), MAT.safetyYellow);
+        crossArm.position.set(px, py + 6.2, liftZ);
+        grpRooftop.add(pylon, crossArm);
+      }
+
+      for (let c = 0; c < 6; c++) {
+        const carrier = new THREE.Group();
+        const hanger = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 4.4, 6), MAT.steelDark);
+        hanger.position.y = -2.2;
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.12, 12), MAT.safetyYellow);
+        disc.position.y = -4.4;
+        carrier.add(hanger, disc);
+        grpRooftop.add(carrier);
+        platterCarriers.push({ mesh: carrier, t: c / 6 });
+      }
+
+      const carpetLen = 70;
+      const carpetGeo = new THREE.BoxGeometry(carpetLen, 0.35, 1.8);
+      const carpetMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
+      const carpetMesh = new THREE.Mesh(carpetGeo, carpetMat);
+      const cStartH = getRoofHeight(90, -8), cEndH = getRoofHeight(20, -8);
+      carpetMesh.position.set(55, (cStartH + cEndH) / 2 + 0.25, -8);
+      carpetMesh.rotation.z = Math.atan2(cEndH - cStartH, -carpetLen);
+      grpRooftop.add(carpetMesh);
+
+      const treeGeo = new THREE.ConeGeometry(1.65, 5.2, 7);
+      treeGeo.translate(0, 2.6, 0);
+      const treeMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.82 });
+      const treePositions = [];
+      for (let tx = -92; tx <= 92; tx += 7.5) {
+        for (let tz = -31; tz <= 31; tz += 7.5) {
+          const slopeZ = getSkiSlopeCenterZ(tx);
+          if (Math.abs(tz - slopeZ) < 11.5) continue;
+          if (tx < -76 && tz > 8) continue;
+          const jx = tx + (Math.sin(tx * 1.7 + tz) * 2.4);
+          const jz = tz + (Math.cos(tz * 1.3 - tx) * 2.4);
+          const ty = getRoofHeight(jx, jz);
+          const scale = 0.65 + ((Math.abs(Math.sin(jx * 0.3)) * 0.75));
+          treePositions.push({ x: jx, y: ty, z: jz, scale, phase: jx * 0.2 + jz * 0.3 });
+        }
+      }
+      treeInstancedMesh = new THREE.InstancedMesh(treeGeo, treeMat, treePositions.length);
+      treeInstancedMesh.castShadow = true;
+      treeInstancedMesh.receiveShadow = true;
+      treePositions.forEach((tp, idx) => {
+        treeBaseTransforms.push(tp);
+        treeDummy.position.set(tp.x, tp.y, tp.z);
+        treeDummy.scale.setScalar(tp.scale);
+        treeDummy.updateMatrix();
+        treeInstancedMesh.setMatrixAt(idx, treeDummy.matrix);
+      });
+      grpRooftop.add(treeInstancedMesh);
+
+      const cutX = 42, cutZ = 27;
+      const cutBaseY = getRoofHeight(cutX, cutZ) + 0.1;
+      const layerSpecs = [
+        { h: 0.35, col: 0x64748b },
+        { h: 0.15, col: 0x0f172a },
+        { h: 0.12, col: 0x38bdf8 },
+        { h: 0.25, col: 0x475569 },
+        { h: 0.10, col: 0xe2e8f0 },
+        { h: 0.45, col: 0x713f12 },
+        { h: 0.30, col: 0x22c55e }
+      ];
+      let accY = cutBaseY;
+      layerSpecs.forEach((ls, idx) => {
+        const stepInset = idx * 0.22;
+        const lMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(5.5 - stepInset, ls.h, 4.2 - stepInset),
+          new THREE.MeshStandardMaterial({ color: ls.col, roughness: 0.7 })
+        );
+        lMesh.position.set(cutX - stepInset / 2, accY + ls.h / 2, cutZ - stepInset / 2);
+        accY += ls.h;
+        grpRooftop.add(lMesh);
+      });
+
+      const cafeX = -87, cafeZ = 21;
+      const cafeY = getRoofHeight(cafeX, cafeZ);
+      const cafeDeck = new THREE.Mesh(new THREE.BoxGeometry(16, 0.5, 16), MAT.timberDeck);
+      cafeDeck.position.set(cafeX, cafeY + 0.25, cafeZ);
+      const cafePavilion = new THREE.Mesh(new THREE.BoxGeometry(10, 4.2, 9), MAT.curtainGlass);
+      cafePavilion.position.set(cafeX - 1.5, cafeY + 2.4, cafeZ - 1.5);
+      const cafeRoof = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.45, 10.5), MAT.aluBrick);
+      cafeRoof.position.set(cafeX - 1.5, cafeY + 4.7, cafeZ - 1.5);
+      grpRooftop.add(cafeDeck, cafePavilion, cafeRoof);
+
+      const baseX = 91, baseZ = 18;
+      const baseY = getRoofHeight(baseX, baseZ);
+      const rentalPav = new THREE.Mesh(new THREE.BoxGeometry(11, 3.8, 13), MAT.curtainGlass);
+      rentalPav.position.set(baseX, baseY + 1.9, baseZ);
+      const rentalRoof = new THREE.Mesh(new THREE.BoxGeometry(12, 0.4, 14), MAT.aluBrick);
+      rentalRoof.position.set(baseX, baseY + 3.9, baseZ);
+      grpRooftop.add(rentalPav, rentalRoof);
+
+      const wallHeight = 84.5;
+      const climbWall = new THREE.Mesh(
+        new THREE.BoxGeometry(1.1, wallHeight, 10.5),
+        new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.65, metalness: 0.15 })
+      );
+      climbWall.position.set(-100.3, wallHeight / 2, 16);
+      climbWall.castShadow = true;
+      grpRooftop.add(climbWall);
+
+      const holdColors = [0xef4444, 0xf59e0b, 0x10b981, 0x3b82f6, 0xec4899];
+      for (let cy = 4; cy < 82; cy += 3.5) {
+        const vol = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.95, 0),
+          new THREE.MeshStandardMaterial({
+            color: holdColors[Math.floor(cy) % holdColors.length],
+            roughness: 0.5
+          })
+        );
+        vol.position.set(-100.9, cy, 12.5 + ((cy * 1.7) % 7.5));
+        grpRooftop.add(vol);
+      }
+
+      const shaftMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 82, 3.2),
+        MAT.curtainGlass
+      );
+      shaftMesh.position.set(-100.5, 41, 26.5);
+      grpRooftop.add(shaftMesh);
+
+      glassElevatorCabin = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 2.8, 2.6),
+        new THREE.MeshStandardMaterial({
+          color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.95,
+          roughness: 0.2, metalness: 0.5
+        })
+      );
+      glassElevatorCabin.position.set(-100.5, 24, 26.5);
+      grpRooftop.add(glassElevatorCabin);
+
+      tagSelectable(grpRooftop, 'rooftop', 'Rooftop Ski Slope, Green Park & 85 m Climbing Wall');
+    }
+
+    // =========================================================================
+    // 11. BUILD COMPLETE WASTE-TO-ENERGY PLANT (2 PARALLEL LINES, NE → SW)
+    // =========================================================================
+    const animatedTrucks = [];
+    const overheadCranes = [];
+    const grateBarsLine1 = [];
+    const grateBarsLine2 = [];
+    let turbineRotorGroup;
+    let chimneyPlumePoints;
+    const plumeVelocities = [];
+
+    function buildWasteReceptionAndBunker() {
+      const tippingFloor = new THREE.Mesh(new THREE.BoxGeometry(33, 0.8, 32), MAT.concrete);
+      tippingFloor.position.set(81.5, 13.6, -14);
+      grpReception.add(tippingFloor);
+
+      const rampMesh = new THREE.Mesh(new THREE.BoxGeometry(22, 0.8, 28), MAT.concrete);
+      rampMesh.position.set(106, 7.0, -14);
+      rampMesh.rotation.z = -Math.atan2(14, 20);
+      grpReception.add(rampMesh);
+
+      for (let i = 0; i < 6; i++) {
+        const bz = -27 + i * 5.2;
+        const bayFrame = new THREE.Mesh(new THREE.BoxGeometry(1.2, 5.2, 4.2), MAT.safetyYellow);
+        bayFrame.position.set(65.5, 16.6, bz);
+        grpReception.add(bayFrame);
+      }
+
+      const ventDuct = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 30, 14), MAT.steelGalv);
+      ventDuct.position.set(78, 22, -14);
+      grpReception.add(ventDuct);
+
+      for (let t = 0; t < 3; t++) {
+        const truck = new THREE.Group();
+        const chassis = new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.8, 2.5), MAT.steelDark);
+        chassis.position.y = 1.0;
+        const cab = new THREE.Mesh(
+          new THREE.BoxGeometry(2.2, 2.4, 2.45),
+          new THREE.MeshStandardMaterial({ color: t === 0 ? 0x0284c7 : (t === 1 ? 0x16a34a : 0xeab308), roughness: 0.35 })
+        );
+        cab.position.set(2.7, 2.1, 0);
+        const hopperBody = new THREE.Group();
+        hopperBody.position.set(-2.6, 1.4, 0);
+        const box = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.3, 2.5), MAT.stainless);
+        box.position.set(2.4, 1.15, 0);
+        hopperBody.add(box);
+        truck.add(chassis, cab, hopperBody);
+        grpReception.add(truck);
+        animatedTrucks.push({ group: truck, body: hopperBody, bayZ: -21.8 + t * 10.4, phase: t / 3 });
+      }
+      tagSelectable(grpReception, 'reception', 'Waste Reception Hall & Tipping Bays');
+
+      const wasteGeo = new THREE.PlaneGeometry(40, 31, 32, 24);
+      wasteGeo.rotateX(-Math.PI / 2);
+      const wPos = wasteGeo.attributes.position;
+      for (let i = 0; i < wPos.count; i++) {
+        const wx = wPos.getX(i);
+        const wz = wPos.getZ(i);
+        const mound = 14.5 + Math.sin(wx * 0.22) * 3.8 + Math.cos(wz * 0.28) * 3.2 + (wx > 8 ? 3.5 : 0);
+        wPos.setY(i, Math.max(4, mound));
+      }
+      wasteGeo.computeVertexNormals();
+      const wastePileMesh = new THREE.Mesh(wasteGeo, MAT.waste);
+      wastePileMesh.position.set(43.5, 0, -14.5);
+      wastePileMesh.receiveShadow = true;
+      grpBunker.add(wastePileMesh);
+
+      [-30.2, 1.2].forEach((rz) => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(43, 0.55, 0.55), MAT.safetyYellow);
+        rail.position.set(43.5, 33.5, rz);
+        grpBunker.add(rail);
+      });
+
+      [-21, -8].forEach((targetHopperZ, idx) => {
+        const craneBridge = new THREE.Group();
+        craneBridge.position.set(36 + idx * 12, 34.2, -14.5);
+
+        const girder1 = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, 31.6), MAT.safetyYellow);
+        girder1.position.x = -0.9;
+        const girder2 = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, 31.6), MAT.safetyYellow);
+        girder2.position.x = 0.9;
+        craneBridge.add(girder1, girder2);
+
+        const trolley = new THREE.Group();
+        trolley.position.set(0, 0.3, targetHopperZ + 14.5);
+        const trolleyDeck = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.9, 2.8), MAT.steelDark);
+        trolley.add(trolleyDeck);
+
+        const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 12, 6), MAT.steelDark);
+        cable.position.y = -6;
+        trolley.add(cable);
+
+        const grabGroup = new THREE.Group();
+        grabGroup.position.y = -12;
+        const grabHead = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.85, 1.1, 10), MAT.safetyYellow);
+        grabGroup.add(grabHead);
+
+        const tines = [];
+        for (let k = 0; k < 6; k++) {
+          const ang = (k * Math.PI * 2) / 6;
+          const tinePivot = new THREE.Group();
+          tinePivot.rotation.y = ang;
+          const tineBlade = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.85, 0.45), MAT.pipeRed);
+          tineBlade.position.set(0.75, -0.95, 0);
+          tineBlade.rotation.z = 0.25;
+          tinePivot.add(tineBlade);
+          grabGroup.add(tinePivot);
+          tines.push(tinePivot);
+        }
+
+        const payloadChunk = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05, 1), MAT.waste);
+        payloadChunk.position.y = -1.1;
+        payloadChunk.visible = false;
+        grabGroup.add(payloadChunk);
+
+        trolley.add(grabGroup);
+        craneBridge.add(trolley);
+        grpBunker.add(craneBridge);
+
+        overheadCranes.push({
+          bridge: craneBridge,
+          trolley,
+          cable,
+          grab: grabGroup,
+          tines,
+          payload: payloadChunk,
+          hopperZ: targetHopperZ + 14.5,
+          phaseOffset: idx * 0.5
+        });
+      });
+
+      tagSelectable(grpBunker, 'bunker', '22,000-Tonne Waste Bunker & Grab Cranes');
+    }
+
+    function buildFurnacesAndBoilers() {
+      [-21, -8].forEach((lineZ, lineIdx) => {
+        const hopper = new THREE.Mesh(
+          new THREE.CylinderGeometry(3.2, 1.35, 5.2, 4),
+          MAT.steelGalv
+        );
+        hopper.rotation.y = Math.PI / 4;
+        hopper.position.set(20.5, 26.5, lineZ);
+
+        const feedChute = new THREE.Mesh(new THREE.BoxGeometry(2.2, 11.5, 2.4), MAT.steelDark);
+        feedChute.position.set(19.5, 18.5, lineZ);
+        grpCombustion.add(hopper, feedChute);
+
+        const furnaceShell = new THREE.Mesh(
+          new THREE.BoxGeometry(26, 15.5, 7.6),
+          MAT.boilerCladding
+        );
+        furnaceShell.position.set(5.5, 13.5, lineZ);
+        furnaceShell.castShadow = true;
+        grpCombustion.add(furnaceShell);
+
+        const emberBed = new THREE.Mesh(
+          new THREE.BoxGeometry(21.5, 1.6, 5.8),
+          MAT.ember
+        );
+        emberBed.position.set(5.5, 9.6, lineZ);
+        emberBed.rotation.z = 0.24;
+        grpCombustion.add(emberBed);
+
+        const targetBars = lineIdx === 0 ? grateBarsLine1 : grateBarsLine2;
+        for (let r = 0; r < 24; r++) {
+          const frac = r / 23;
+          const bx = 15.5 - frac * 20.0;
+          const by = 11.2 - frac * 4.8;
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.35, 5.4), MAT.stainless);
+          bar.position.set(bx, by, lineZ);
+          bar.rotation.z = 0.24;
+          grpCombustion.add(bar);
+          targetBars.push({ mesh: bar, baseX: bx, row: r });
+        }
+
+        const fLight = new THREE.PointLight(0xff6b00, 3.2, 22, 1.5);
+        fLight.position.set(5.5, 13.5, lineZ);
+        grpCombustion.add(fLight);
+
+        const primaryDuct = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 22, 12), MAT.pipeBlue);
+        primaryDuct.rotation.z = Math.PI / 2;
+        primaryDuct.position.set(6, 5.4, lineZ);
+        grpCombustion.add(primaryDuct);
+
+        const radPass1 = new THREE.Mesh(new THREE.BoxGeometry(10.5, 44, 7.8), MAT.boilerBlue);
+        radPass1.position.set(-13.5, 29, lineZ);
+        radPass1.castShadow = true;
+
+        const radPass2 = new THREE.Mesh(new THREE.BoxGeometry(9.5, 46, 7.8), MAT.boilerCladding);
+        radPass2.position.set(-23.8, 30, lineZ);
+        radPass2.castShadow = true;
+
+        const econPass = new THREE.Mesh(new THREE.BoxGeometry(8.5, 42, 7.8), MAT.boilerBlue);
+        econPass.position.set(-33.2, 28, lineZ);
+
+        const steamDrum = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, 9.6, 18), MAT.stainless);
+        steamDrum.rotation.x = Math.PI / 2;
+        steamDrum.position.set(-18.5, 53.2, lineZ);
+
+        const steamPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 36, 12), MAT.stainless);
+        steamPipe.rotation.x = Math.PI / 2;
+        steamPipe.position.set(-16 + lineIdx * 4, 46, lineZ + 18);
+
+        [22, 36, 49].forEach((cy) => {
+          const walk = new THREE.Mesh(new THREE.BoxGeometry(30, 0.25, 9.8), MAT.steelGalv);
+          walk.position.set(-23, cy, lineZ);
+          grpBoilers.add(walk);
+        });
+
+        grpBoilers.add(radPass1, radPass2, econPass, steamDrum, steamPipe);
+      });
+
+      tagSelectable(grpCombustion, 'combustion', 'Moving-Grate Combustion Furnaces (Lines 1 & 2)');
+      tagSelectable(grpBoilers, 'boilers', 'Superheated Steam Boilers (440 °C / 69.5 bar)');
+    }
+
+    function buildTurbineDistrictHeatingAndAuxiliaries() {
+      const deckY = 9.3;
+      const bedplate = new THREE.Mesh(new THREE.BoxGeometry(32, 1.4, 7.2), MAT.concrete);
+      bedplate.position.set(54, deckY + 0.7, 19);
+      grpTurbine.add(bedplate);
+
+      const turbineLower = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.6, 3.4, 11.5, 20, 1, false, 0, Math.PI),
+        MAT.turbineTeal
+      );
+      turbineLower.rotation.z = Math.PI / 2;
+      turbineLower.rotation.x = Math.PI;
+      turbineLower.position.set(45, deckY + 3.4, 19);
+      grpTurbine.add(turbineLower);
+
+      turbineRotorGroup = new THREE.Group();
+      turbineRotorGroup.position.set(45, deckY + 3.4, 19);
+      const mainShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 16, 16), MAT.stainless);
+      mainShaft.rotation.z = Math.PI / 2;
+      turbineRotorGroup.add(mainShaft);
+
+      for (let s = 0; s < 9; s++) {
+        const rx = -4.6 + s * 1.15;
+        const radius = 1.35 + (s / 8) * 1.45;
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.28, 24), MAT.copper);
+        disc.rotation.z = Math.PI / 2;
+        disc.position.x = rx;
+        turbineRotorGroup.add(disc);
+      }
+      grpTurbine.add(turbineRotorGroup);
+
+      const generatorBody = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 9.5, 24), MAT.turbineTeal);
+      generatorBody.rotation.z = Math.PI / 2;
+      generatorBody.position.set(58.5, deckY + 3.4, 19);
+
+      const exciter = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 3.2, 18), MAT.steelGalv);
+      exciter.rotation.z = Math.PI / 2;
+      exciter.position.set(65.2, deckY + 3.0, 19);
+
+      [73, 79].forEach((tx) => {
+        const xfmr = new THREE.Mesh(new THREE.BoxGeometry(3.8, 4.4, 4.2), MAT.steelDark);
+        xfmr.position.set(tx, deckY + 2.2, 19);
+        const bushing = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 2.2, 10), MAT.copper);
+        bushing.position.set(tx, deckY + 5.2, 19);
+        grpTurbine.add(xfmr, bushing);
+      });
+
+      grpTurbine.add(generatorBody, exciter);
+      tagSelectable(grpTurbine, 'turbine', 'Steam Turbine & 63 MWe Synchronous Generator');
+
+      [6, 17].forEach((hx, idx) => {
+        const condenser = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 11.5, 20), MAT.stainless);
+        condenser.rotation.z = Math.PI / 2;
+        condenser.position.set(hx, deckY + 2.6, 16 + idx * 7);
+
+        const supplyPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 24, 14), MAT.pipeRed);
+        supplyPipe.rotation.x = Math.PI / 2;
+        supplyPipe.position.set(hx, deckY + 4.8, 22);
+
+        const returnPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 24, 14), MAT.pipeBlue);
+        returnPipe.rotation.x = Math.PI / 2;
+        returnPipe.position.set(hx + 2.2, deckY + 1.4, 22);
+
+        grpHeating.add(condenser, supplyPipe, returnPipe);
+      });
+      tagSelectable(grpHeating, 'heating', 'Copenhagen District Heating Station (157 MWth)');
+
+      [-21, -8].forEach((lineZ) => {
+        const esp = new THREE.Mesh(new THREE.BoxGeometry(10.5, 18, 7.6), MAT.steelGalv);
+        esp.position.set(-44.5, 22, lineZ);
+
+        const scr = new THREE.Mesh(new THREE.BoxGeometry(8.5, 22, 7.2), MAT.boilerBlue);
+        scr.position.set(-55.5, 25, lineZ);
+
+        const wetScrubber = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.1, 36, 20), MAT.stainless);
+        wetScrubber.position.set(-67.5, 24, lineZ);
+
+        const condScrubber = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 42, 20), MAT.pipeGreen);
+        condScrubber.position.set(-78.5, 26, lineZ);
+
+        const stackDuct = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, 18, 14), MAT.stainless);
+        stackDuct.rotation.z = Math.PI / 2;
+        stackDuct.position.set(-86, 44, lineZ);
+
+        grpFGC.add(esp, scr, wetScrubber, condScrubber, stackDuct);
+      });
+
+      const chimney = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.85, 2.75, 124, 24),
+        MAT.stainless
+      );
+      chimney.position.set(-93, 62, -23);
+      chimney.castShadow = true;
+      grpFGC.add(chimney);
+
+      const beacon = new THREE.Mesh(
+        new THREE.SphereGeometry(0.45, 10, 10),
+        new THREE.MeshBasicMaterial({ color: 0xef4444 })
+      );
+      beacon.position.set(-93, 124.5, -23);
+      grpFGC.add(beacon);
+
+      const plumeCount = 160;
+      const plumeGeo = new THREE.BufferGeometry();
+      const plumePos = new Float32Array(plumeCount * 3);
+      for (let i = 0; i < plumeCount; i++) {
+        const age = i / plumeCount;
+        plumePos[i * 3] = -93 - age * 28 + (Math.random() - 0.5) * (2 + age * 10);
+        plumePos[i * 3 + 1] = 124.5 + age * 36;
+        plumePos[i * 3 + 2] = -23 + (Math.random() - 0.5) * (2 + age * 10);
+        plumeVelocities.push({ age, driftX: -0.6 - Math.random() * 0.4, driftZ: (Math.random() - 0.5) * 0.35 });
+      }
+      plumeGeo.setAttribute('position', new THREE.BufferAttribute(plumePos, 3));
+      const plumeMat = new THREE.PointsMaterial({
+        color: 0xf8fafc,
+        size: 5.5,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false
+      });
+      chimneyPlumePoints = new THREE.Points(plumeGeo, plumeMat);
+      grpFGC.add(chimneyPlumePoints);
+
+      tagSelectable(grpFGC, 'fgc', '4-Stage Flue Gas Cleaning & 124 m Chimney');
+
+      [-78, -66, -54].forEach((wx, i) => {
+        const tank = new THREE.Mesh(
+          new THREE.CylinderGeometry(3.4, 3.4, 7.5, 20),
+          i === 1 ? MAT.pipeBlue : MAT.stainless
+        );
+        tank.position.set(wx, 4.0, 15);
+        grpWater.add(tank);
+
+        const filterVessel = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.8, 1.8, 6.2, 16),
+          MAT.pipeGreen
+        );
+        filterVessel.position.set(wx, 3.4, 26);
+        grpWater.add(filterVessel);
+      });
+      tagSelectable(grpWater, 'water', 'Industrial Wastewater Treatment Plant');
+
+      [-21, -8].forEach((lineZ) => {
+        const slagConveyor = new THREE.Mesh(new THREE.BoxGeometry(36, 1.1, 2.2), MAT.steelDark);
+        slagConveyor.position.set(-14, 2.2, lineZ);
+        grpResidues.add(slagConveyor);
+      });
+      [-21, -8].forEach((sz) => {
+        const flySilo = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 14, 18), MAT.safetyYellow);
+        flySilo.position.set(-44, 7.2, sz + 5.5);
+        grpResidues.add(flySilo);
+      });
+      tagSelectable(grpResidues, 'residues', 'Bottom Ash (Slag) & Fly Ash Residue Systems');
+    }
+
+    // =========================================================================
+    // 12. BUILD COLOR-CODED 3D ENGINEERING FLOW OVERLAYS (8 MEDIA)
+    // =========================================================================
+    const flowPathsMap = {};
+    const flowParticles = [];
+
+    function buildColorCodedFlows() {
+      const routeSpecs = {
+        waste: [
+          [new THREE.Vector3(114, 1.5, -14), new THREE.Vector3(82, 15, -14), new THREE.Vector3(52, 22, -14), new THREE.Vector3(21, 27, -14), new THREE.Vector3(16, 12, -14)]
+        ],
+        heat: [
+          [new THREE.Vector3(14, 11, -21), new THREE.Vector3(-4, 13, -21), new THREE.Vector3(-14, 48, -21)],
+          [new THREE.Vector3(14, 11, -8), new THREE.Vector3(-4, 13, -8), new THREE.Vector3(-14, 48, -8)]
+        ],
+        fluegas: [
+          [new THREE.Vector3(-14, 48, -21), new THREE.Vector3(-33, 24, -21), new THREE.Vector3(-45, 26, -21), new THREE.Vector3(-56, 28, -21), new THREE.Vector3(-68, 36, -21)],
+          [new THREE.Vector3(-14, 48, -8), new THREE.Vector3(-33, 24, -8), new THREE.Vector3(-45, 26, -8), new THREE.Vector3(-56, 28, -8), new THREE.Vector3(-68, 36, -8)]
+        ],
+        water: [
+          [new THREE.Vector3(10, 11, 33), new THREE.Vector3(10, 11, 18), new THREE.Vector3(-32, 14, 18), new THREE.Vector3(-32, 14, -14)]
+        ],
+        steam: [
+          [new THREE.Vector3(-18, 53, -21), new THREE.Vector3(-18, 53, 19), new THREE.Vector3(41, 14, 19)],
+          [new THREE.Vector3(-18, 53, -8), new THREE.Vector3(-18, 49, 19), new THREE.Vector3(41, 14, 19)]
+        ],
+        electricity: [
+          [new THREE.Vector3(59, 13, 19), new THREE.Vector3(76, 14, 19), new THREE.Vector3(96, 4, 24), new THREE.Vector3(120, 1, 24)]
+        ],
+        ash: [
+          [new THREE.Vector3(-6, 6, -21), new THREE.Vector3(-28, 2.5, -14), new THREE.Vector3(-44, 8, -15)]
+        ],
+        clean: [
+          [new THREE.Vector3(-68, 36, -21), new THREE.Vector3(-79, 44, -21), new THREE.Vector3(-93, 46, -23), new THREE.Vector3(-93, 124, -23)],
+          [new THREE.Vector3(12, 14, 18), new THREE.Vector3(12, 14, 34), new THREE.Vector3(12, 2, 48)]
+        ]
+      };
+
+      FLOW_DEFINITIONS.forEach((fDef) => {
+        const fGroup = new THREE.Group();
+        flowPathsMap[fDef.id] = fGroup;
+        grpFlows.add(fGroup);
+
+        const tubeMat = new THREE.MeshBasicMaterial({
+          color: fDef.hex, transparent: true, opacity: 0.72
+        });
+        const nodeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const nodeGeo = new THREE.SphereGeometry(0.65, 10, 10);
+
+        (routeSpecs[fDef.id] || []).forEach((pts) => {
+          const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.15);
+          const tubeGeo = new THREE.TubeGeometry(curve, 48, 0.36, 8, false);
+          fGroup.add(new THREE.Mesh(tubeGeo, tubeMat));
+
+          for (let p = 0; p < 6; p++) {
+            const dot = new THREE.Mesh(nodeGeo, nodeMat);
+            fGroup.add(dot);
+            flowParticles.push({ mesh: dot, curve, offset: p / 6, flowId: fDef.id });
+          }
+        });
+      });
+    }
+
+    // =========================================================================
+    // 13. EXECUTE SCENE CONSTRUCTION
+    // =========================================================================
+    buildEnvironment();
+    buildStructuralSystem();
+    buildArchitecturalEnvelope();
+    buildRooftopLandscape();
+    buildWasteReceptionAndBunker();
+    buildFurnacesAndBoilers();
+    buildTurbineDistrictHeatingAndAuxiliaries();
+    buildColorCodedFlows();
+
+    // =========================================================================
+    // 14. ANIMATION ENGINE (SYNCHRONIZED WITH SIMULATION CLOCK)
+    // =========================================================================
+    function updateAnimations(dt) {
+      const t = simState.elapsed;
+
+      if (harborWaterMesh) {
+        harborWaterMesh.position.y = -0.85 + Math.sin(t * 0.9) * 0.08;
+      }
+
+      horizonTurbines.forEach((rotor, idx) => {
+        rotor.rotation.z -= dt * simState.speed * (0.45 + idx * 0.02);
+      });
+
+      if (treeInstancedMesh && simState.showRoof) {
+        for (let i = 0; i < treeBaseTransforms.length; i++) {
+          const tp = treeBaseTransforms[i];
+          treeDummy.position.set(tp.x, tp.y, tp.z);
+          treeDummy.rotation.z = Math.sin(t * 1.4 + tp.phase) * 0.045;
+          treeDummy.rotation.x = Math.cos(t * 1.1 + tp.phase) * 0.03;
+          treeDummy.scale.setScalar(tp.scale);
+          treeDummy.updateMatrix();
+          treeInstancedMesh.setMatrixAt(i, treeDummy.matrix);
+        }
+        treeInstancedMesh.instanceMatrix.needsUpdate = true;
+      }
+
+      animatedSkiers.forEach((sk) => {
+        const u = (t * 0.048 + sk.phase) % 1;
+        const sx = -94 + u * 188;
+        const carve = Math.sin(u * Math.PI * 14 + sk.phase * 10) * 2.8 + sk.carveOffset;
+        const sz = getSkiSlopeCenterZ(sx) + carve;
+        const sy = getRoofHeight(sx, sz) + 0.22;
+        sk.mesh.position.set(sx, sy, sz);
+        sk.mesh.rotation.y = Math.cos(u * Math.PI * 14) * 0.45;
+        sk.mesh.rotation.z = -0.26;
+      });
+
+      platterCarriers.forEach((pc) => {
+        const u = (t * 0.06 + pc.t) % 1;
+        const px = 12 - u * 102;
+        const py = getRoofHeight(px, -18.5) + 6.0;
+        pc.mesh.position.set(px, py, -18.5);
+      });
+
+      if (glassElevatorCabin) {
+        const elevU = Math.sin(t * 0.25) * 0.5 + 0.5;
+        glassElevatorCabin.position.y = 4 + elevU * 76;
+      }
+
+      animatedTrucks.forEach((tr) => {
+        const cycle = (t * 0.055 + tr.phase) % 1;
+        if (cycle < 0.30) {
+          const p = cycle / 0.30;
+          const tx = 112 - p * 42.5;
+          const ty = Math.min(14.0, Math.max(0, (116 - tx) * 0.7));
+          tr.group.position.set(tx, ty, tr.bayZ);
+          tr.body.rotation.z = 0;
+        } else if (cycle < 0.65) {
+          const p = (cycle - 0.30) / 0.35;
+          tr.group.position.set(69.5, 14.0, tr.bayZ);
+          tr.body.rotation.z = -Math.sin(p * Math.PI) * 0.62;
+        } else {
+          const p = (cycle - 0.65) / 0.35;
+          const tx = 69.5 + p * 44;
+          const ty = Math.min(14.0, Math.max(0, (116 - tx) * 0.7));
+          tr.group.position.set(tx, ty, tr.bayZ);
+          tr.body.rotation.z = 0;
+        }
+      });
+
+      overheadCranes.forEach((cr) => {
+        const c = (t * 0.075 + cr.phaseOffset) % 1;
+        const pickX = 48 + Math.sin(cr.phaseOffset * 6) * 6;
+        const pickZ = -4 + Math.cos(cr.phaseOffset * 5) * 7;
+        const dropX = 25.5;
+        const dropZ = cr.hopperZ;
+
+        let bx = pickX, tz = pickZ, dropDist = 12, jawAngle = 0.25, hasWaste = false;
+
+        if (c < 0.18) {
+          const p = c / 0.18;
+          bx = dropX + (pickX - dropX) * p;
+          tz = dropZ + (pickZ - dropZ) * p;
+          dropDist = 11;
+          jawAngle = 0.65;
+        } else if (c < 0.32) {
+          const p = (c - 0.18) / 0.14;
+          dropDist = 11 + p * 7.5;
+          jawAngle = 0.68;
+        } else if (c < 0.42) {
+          const p = (c - 0.32) / 0.10;
+          dropDist = 18.5;
+          jawAngle = 0.68 * (1 - p) + 0.12 * p;
+          hasWaste = p > 0.5;
+        } else if (c < 0.56) {
+          const p = (c - 0.42) / 0.14;
+          dropDist = 18.5 - p * 8.5;
+          jawAngle = 0.12;
+          hasWaste = true;
+        } else if (c < 0.78) {
+          const p = (c - 0.56) / 0.22;
+          bx = pickX + (dropX - pickX) * p;
+          tz = pickZ + (dropZ - pickZ) * p;
+          dropDist = 10;
+          jawAngle = 0.12;
+          hasWaste = true;
+        } else if (c < 0.90) {
+          const p = (c - 0.78) / 0.12;
+          bx = dropX; tz = dropZ;
+          dropDist = 10;
+          jawAngle = 0.12 + p * 0.58;
+          hasWaste = p < 0.45;
+        } else {
+          bx = dropX; tz = dropZ;
+          dropDist = 10;
+          jawAngle = 0.65;
+        }
+
+        cr.bridge.position.x = bx;
+        cr.trolley.position.z = tz;
+        cr.cable.scale.y = dropDist / 12;
+        cr.cable.position.y = -dropDist / 2;
+        cr.grab.position.y = -dropDist;
+        cr.payload.visible = hasWaste;
+        cr.tines.forEach((tn) => { tn.children[0].rotation.z = jawAngle; });
+      });
+
+      const grateFreq = 1.6 + (simState.wasteFeedRate / 80) * 1.4;
+      [grateBarsLine1, grateBarsLine2].forEach((bars, lIdx) => {
+        bars.forEach((b) => {
+          const stroke = Math.sin(t * grateFreq + b.row * 0.8 + lIdx) * 0.28;
+          b.mesh.position.x = b.baseX + stroke;
+        });
+      });
+      MAT.ember.emissiveIntensity = 1.95 + Math.sin(t * 4.5) * 0.35;
+
+      if (turbineRotorGroup && simState.playing) {
+        turbineRotorGroup.rotation.x += dt * simState.speed * 14.0;
+      }
+
+      if (chimneyPlumePoints && simState.playing) {
+        const pos = chimneyPlumePoints.geometry.attributes.position;
+        for (let i = 0; i < plumeVelocities.length; i++) {
+          const pv = plumeVelocities[i];
+          pv.age += dt * simState.speed * 0.14;
+          if (pv.age >= 1) {
+            pv.age = 0;
+            pos.setXYZ(i, -93 + (Math.random() - 0.5) * 1.2, 124.5, -23 + (Math.random() - 0.5) * 1.2);
+          } else {
+            pos.setX(i, pos.getX(i) + pv.driftX * dt * simState.speed * 5.5);
+            pos.setY(i, 124.5 + pv.age * 38);
+            pos.setZ(i, pos.getZ(i) + pv.driftZ * dt * simState.speed * 5.5);
+          }
+        }
+        pos.needsUpdate = true;
+      }
+
+      if (grpFlows.visible) {
+        flowParticles.forEach((fp) => {
+          const u = (t * 0.24 + fp.offset) % 1;
+          const pt = fp.curve.getPointAt(u);
+          fp.mesh.position.copy(pt);
+        });
+      }
+    }
+
+    // =========================================================================
+    // 15. VIEW MODES, CROSS-SECTIONS, EXPLODED VIEW & ISOLATION LOGIC
+    // =========================================================================
+    function applySectionPlane() {
+      buildingClippingPlanes.length = 0;
+      if (simState.sectionMode === 'none') {
+        sectionIndicatorGroup.visible = false;
+        return;
+      }
+
+      const d = simState.sectionDepth;
+      const flip = simState.sectionFlip;
+      sectionIndicatorGroup.visible = true;
+
+      if (simState.sectionMode === 'longitudinal') {
+        activeClipPlane.set(new THREE.Vector3(0, 0, -flip), flip * d);
+        sectionIndicatorGroup.position.set(0, 44, d);
+        sectionIndicatorGroup.rotation.set(0, 0, 0);
+        sectionIndicatorGroup.scale.set(1, 1, 1);
+      } else if (simState.sectionMode === 'transverse') {
+        activeClipPlane.set(new THREE.Vector3(-flip, 0, 0), flip * d);
+        sectionIndicatorGroup.position.set(d, 44, 0);
+        sectionIndicatorGroup.rotation.set(0, Math.PI / 2, 0);
+        sectionIndicatorGroup.scale.set(0.35, 1, 1);
+      } else if (simState.sectionMode === 'horizontal') {
+        activeClipPlane.set(new THREE.Vector3(0, -flip, 0), flip * d);
+        sectionIndicatorGroup.position.set(0, d, 0);
+        sectionIndicatorGroup.rotation.set(Math.PI / 2, 0, 0);
+        sectionIndicatorGroup.scale.set(1, 0.78, 1);
+      }
+
+      buildingClippingPlanes.push(activeClipPlane);
+    }
+
+    function applyExplodedFactor(pct) {
+      simState.explodeFactor = pct;
+      const f = pct / 100;
+      grpRooftop.position.set(0, f * 48, 0);
+      grpRoofStruct.position.set(0, f * 32, 0);
+      grpFacade.position.set(0, f * 12, f * 18);
+      grpGlazing.position.set(0, f * 16, f * 24);
+      grpFGC.position.set(-f * 16, f * 8, 0);
+      grpBoilers.position.set(-f * 8, f * 6, 0);
+      grpTurbine.position.set(f * 10, f * 6, f * 14);
+      grpHeating.position.set(0, f * 5, f * 12);
+    }
+
+    function applyLayerVisibility() {
+      grpRooftop.visible = simState.showRoof;
+      grpRoofStruct.visible = simState.showRoofStruct;
+      grpFacade.visible = simState.showFacade;
+      grpGlazing.visible = simState.showGlazing;
+      grpStructure.visible = simState.showStructure;
+      const machVis = simState.showMachinery;
+      [grpReception, grpBunker, grpCombustion, grpBoilers, grpTurbine, grpHeating, grpFGC, grpWater, grpResidues].forEach(g => {
+        g.visible = machVis;
+      });
+      grpFlows.visible = simState.showFlows;
+    }
+
+    function setNightMode(isNight) {
+      if (isNight) {
+        scene.background.setHex(0x050914);
+        scene.fog.color.setHex(0x070d1c);
+        sunLight.intensity = 0.22;
+        sunLight.color.setHex(0x60a5fa);
+        hemiLight.intensity = 0.28;
+        scene.environmentIntensity = 0.25;
+        interiorLights.forEach(l => l.intensity = 3.8);
+      } else {
+        scene.background.setHex(0x9ec5e6);
+        scene.fog.color.setHex(0xa8cce8);
+        sunLight.intensity = 2.35;
+        sunLight.color.setHex(0xfffbeb);
+        hemiLight.intensity = 0.85;
+        scene.environmentIntensity = 0.65;
+        interiorLights.forEach(l => l.intensity = 1.4);
+      }
+    }
+
+    let camAnim = null;
+    function flyCameraTo(posArr, targetArr, duration = 1.1) {
+      camAnim = {
+        startPos: camera.position.clone(),
+        endPos: new THREE.Vector3(...posArr),
+        startTarget: controls.target.clone(),
+        endTarget: new THREE.Vector3(...targetArr),
+        t: 0,
+        duration
+      };
+    }
+
+    function setViewMode(mode) {
+      simState.viewMode = mode;
+      const vmObj = VIEW_MODES.find(v => v.id === mode);
+      if (vmObj) {
+        document.getElementById('active-view-pill-label').textContent = `Views: ${vmObj.label}`;
+      }
+      document.getElementById('fp-hud').classList.toggle('hidden', mode !== 'FIRST-PERSON');
+
+      setNightMode(mode === 'NIGHT MODE');
+      MAT.aluBrick.transparent = false;
+      MAT.aluBrick.opacity = 1.0;
+
+      if (mode === 'EXTERIOR') {
+        simState.showRoof = true; simState.showFacade = true; simState.showRoofStruct = true;
+        simState.showGlazing = true; simState.showStructure = true; simState.showMachinery = true;
+        simState.sectionMode = 'none';
+        applyExplodedFactor(0);
+        flyCameraTo([148, 86, 132], [-8, 30, 0]);
+      } else if (mode === 'ROOFTOP') {
+        simState.showRoof = true; simState.showFacade = true; simState.sectionMode = 'none';
+        applyExplodedFactor(0);
+        flyCameraTo([52, 95, 96], [-24, 52, 4]);
+      } else if (mode === 'INTERIOR') {
+        simState.showRoof = false; simState.showFacade = false; simState.sectionMode = 'none';
+        applyExplodedFactor(0);
+        flyCameraTo([68, 42, -52], [12, 20, -10]);
+      } else if (mode === 'FULL CROSS-SECTION') {
+        simState.showRoof = true; simState.showFacade = true;
+        simState.sectionMode = 'longitudinal';
+        simState.sectionDepth = -14;
+        simState.sectionFlip = -1;
+        document.getElementById('sec-depth-slider').value = -14;
+        document.getElementById('sec-depth-label').textContent = '-14.0 m';
+        applyExplodedFactor(0);
+        flyCameraTo([12, 54, -124], [-10, 28, -14]);
+      } else if (mode === 'EXPLODED VIEW') {
+        simState.showRoof = true; simState.showFacade = true; simState.sectionMode = 'none';
+        applyExplodedFactor(65);
+        document.getElementById('explode-slider').value = 65;
+        document.getElementById('explode-val-label').textContent = '65%';
+        flyCameraTo([162, 114, 148], [-6, 44, 6]);
+      } else if (mode === 'INDUSTRIAL PROCESS') {
+        simState.showRoof = false; simState.showFacade = true;
+        MAT.aluBrick.transparent = true;
+        MAT.aluBrick.opacity = 0.16;
+        simState.showFlows = true;
+        applyExplodedFactor(0);
+        flyCameraTo([110, 62, -96], [-12, 24, -6]);
+      } else if (mode === 'STRUCTURAL VIEW') {
+        simState.showRoof = false; simState.showFacade = false; simState.showGlazing = false;
+        simState.showRoofStruct = true; simState.showStructure = true; simState.showMachinery = false;
+        simState.sectionMode = 'none';
+        applyExplodedFactor(0);
+        flyCameraTo([116, 68, -88], [-10, 26, 0]);
+      } else if (mode === 'SYSTEM FLOW') {
+        simState.showRoof = false; simState.showFacade = false; simState.showFlows = true;
+        simState.sectionMode = 'none';
+        applyExplodedFactor(0);
+        flyCameraTo([118, 66, 98], [-10, 24, 0]);
+      } else if (mode === 'NIGHT MODE') {
+        simState.showRoof = true; simState.showFacade = true; simState.sectionMode = 'none';
+        applyExplodedFactor(0);
+        flyCameraTo([144, 82, 128], [-8, 30, 0]);
+      } else if (mode === 'FIRST-PERSON') {
+        simState.showRoof = true; simState.showFacade = true; simState.sectionMode = 'none';
+        applyExplodedFactor(0);
+        teleportFirstPerson('summit');
+      }
+
+      applySectionPlane();
+      applyLayerVisibility();
+      syncTopToggleButtons();
+    }
+
+    const fpKeys = {};
+    window.addEventListener('keydown', (e) => { fpKeys[e.code] = true; });
+    window.addEventListener('keyup', (e) => { fpKeys[e.code] = false; });
+
+    function teleportFirstPerson(spot) {
+      const spots = {
+        summit: { pos: [-82, getRoofHeight(-82, 20) + 1.75, 20], look: [-95, 84, 18] },
+        climb:  { pos: [-108, 1.75, 18], look: [-100, 42, 18] },
+        crane:  { pos: [63, 35.75, -14], look: [36, 22, -14] },
+        boiler: { pos: [-12, 23.75, -14], look: [-24, 34, -14] },
+        turbine:{ pos: [34, 11.05, 19], look: [54, 12.5, 19] }
+      };
+      const s = spots[spot] || spots.summit;
+      flyCameraTo(s.pos, s.look, 0.8);
+    }
+
+    function updateFirstPersonWalk(dt) {
+      if (simState.viewMode !== 'FIRST-PERSON') return;
+      const moveSpeed = 14 * dt;
+      const forward = new THREE.Vector3();
+      camera.getWorldDirection(forward);
+      forward.y = 0;
+      forward.normalize();
+      const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+
+      let moved = false;
+      if (fpKeys['KeyW'] || fpKeys['ArrowUp'])    { camera.position.addScaledVector(forward, moveSpeed); controls.target.addScaledVector(forward, moveSpeed); moved = true; }
+      if (fpKeys['KeyS'] || fpKeys['ArrowDown'])  { camera.position.addScaledVector(forward, -moveSpeed); controls.target.addScaledVector(forward, -moveSpeed); moved = true; }
+      if (fpKeys['KeyA'] || fpKeys['ArrowLeft'])  { camera.position.addScaledVector(right, -moveSpeed); controls.target.addScaledVector(right, -moveSpeed); moved = true; }
+      if (fpKeys['KeyD'] || fpKeys['ArrowRight']) { camera.position.addScaledVector(right, moveSpeed); controls.target.addScaledVector(right, moveSpeed); moved = true; }
+
+      if (moved && Math.abs(camera.position.x) < 98 && Math.abs(camera.position.z) < 34) {
+        const rh = getRoofHeight(camera.position.x, camera.position.z);
+        if (camera.position.y > rh - 2) {
+          const dy = (rh + 1.75) - camera.position.y;
+          camera.position.y += dy;
+          controls.target.y += dy;
+        }
+      }
+    }
+
+    // =========================================================================
+    // 16. UI CONTROLLER, COLLAPSIBLE WINDOWS & LIGHT-MODE STYLING
+    // =========================================================================
+    function setLeftWindowOpen(isOpen) {
+      const panel = document.getElementById('left-panel');
+      const pill = document.getElementById('reopen-left-pill');
+      if (isOpen) {
+        panel.classList.remove('-translate-x-[120%]', 'opacity-0', 'pointer-events-none');
+        pill.classList.add('hidden');
+      } else {
+        panel.classList.add('-translate-x-[120%]', 'opacity-0', 'pointer-events-none');
+        pill.classList.remove('hidden');
+      }
+    }
+
+    function setRightWindowOpen(isOpen) {
+      const panel = document.getElementById('right-panel');
+      const pill = document.getElementById('reopen-right-pill');
+      if (isOpen) {
+        panel.classList.remove('translate-x-[120%]', 'opacity-0', 'pointer-events-none');
+        pill.classList.add('hidden');
+      } else {
+        panel.classList.add('translate-x-[120%]', 'opacity-0', 'pointer-events-none');
+        pill.classList.remove('hidden');
+      }
+    }
+
+    function setBottomBarOpen(isOpen) {
+      const bar = document.getElementById('bottom-bar');
+      const pill = document.getElementById('reopen-bottom-pill');
+      if (isOpen) {
+        bar.classList.remove('translate-y-[130%]', 'opacity-0', 'pointer-events-none');
+        pill.classList.add('hidden');
+      } else {
+        bar.classList.add('translate-y-[130%]', 'opacity-0', 'pointer-events-none');
+        pill.classList.remove('hidden');
+      }
+    }
+
+    function toggleViewBar() {
+      const bar = document.getElementById('view-modes-bar');
+      const chev = document.getElementById('viewbar-chevron');
+      const isHidden = bar.classList.contains('hidden');
+      bar.classList.toggle('hidden', !isHidden);
+      chev.classList.toggle('chevron-rotated', !isHidden);
+    }
+
+    function selectSystem(sysId, focusCamera = true) {
+      const doc = SYSTEM_DOCS[sysId] || SYSTEM_DOCS.overview;
+      simState.selectedSystemId = doc.id;
+      simState.activeCategory = doc.id;
+
+      // Ensure right panel opens when a system is selected
+      setRightWindowOpen(true);
+
+      document.querySelectorAll('.cat-btn').forEach((btn) => {
+        const active = btn.dataset.cat === doc.id;
+        btn.className = active
+          ? 'cat-btn w-full text-left px-2.5 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white flex items-center gap-2 transition shadow-sm'
+          : 'cat-btn w-full text-left px-2.5 py-2 rounded-xl text-xs text-slate-600 hover:bg-slate-100 hover:text-slate-900 flex items-center gap-2 transition';
+        const numSpan = btn.querySelector('.cat-num');
+        if (numSpan) {
+          numSpan.className = active
+            ? 'cat-num font-mono-num text-[10px] text-slate-300'
+            : 'cat-num font-mono-num text-[10px] text-slate-400';
+        }
+      });
+
+      document.getElementById('insp-badge').textContent = doc.badge;
+      document.getElementById('insp-title').textContent = doc.name;
+      document.getElementById('insp-func').textContent = doc.func;
+      document.getElementById('insp-desc').textContent = doc.desc;
+      document.getElementById('insp-principle').textContent = doc.principle;
+
+      const specsEl = document.getElementById('insp-specs');
+      specsEl.innerHTML = doc.specs.map(([k, v]) => `
+        <div class="bg-slate-50 p-2 rounded-lg border border-slate-200/70">
+          <div class="text-[9px] text-slate-400 uppercase font-semibold">${k}</div>
+          <div class="font-mono-num text-[11px] font-semibold text-slate-800 mt-0.5">${v}</div>
+        </div>
+      `).join('');
+
+      const connEl = document.getElementById('insp-connections');
+      connEl.innerHTML = doc.connections.map((cid) => {
+        const target = SYSTEM_DOCS[cid];
+        return `<button data-conn="${cid}" class="conn-chip px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-900 hover:text-white text-[11px] font-medium text-slate-700 border border-slate-200 transition">→ ${target ? target.name.split('—')[0].trim() : cid}</button>`;
+      }).join('');
+
+      connEl.querySelectorAll('.conn-chip').forEach((btn) => {
+        btn.addEventListener('click', () => selectSystem(btn.dataset.conn, true));
+      });
+
+      updateInspectorTelemetry();
+      switchRightTab('inspect');
+
+      if (focusCamera && doc.camPos && doc.camTarget) {
+        const internalIds = ['reception', 'bunker', 'combustion', 'boilers', 'turbine', 'heating', 'fgc', 'water', 'residues'];
+        if (internalIds.includes(doc.id) && simState.showRoof) {
+          simState.showRoof = false;
+          simState.showFacade = false;
+          applyLayerVisibility();
+          syncTopToggleButtons();
+        }
+        flyCameraTo(doc.camPos, doc.camTarget);
+      }
+    }
+
+    function updateInspectorTelemetry() {
+      const doc = SYSTEM_DOCS[simState.selectedSystemId] || SYSTEM_DOCS.overview;
+      const telemEl = document.getElementById('insp-telemetry');
+      const rows = doc.getTelemetry();
+      telemEl.innerHTML = rows.map(([k, v]) => `
+        <div class="flex items-center justify-between">
+          <span class="text-slate-500 text-[11px]">${k}:</span>
+          <span class="text-emerald-700 font-semibold">${v}</span>
+        </div>
+      `).join('');
+    }
+
+    function toggleIsolateSelected() {
+      const btn = document.getElementById('btn-isolate-comp');
+      if (simState.isolatedSystemId) {
+        simState.isolatedSystemId = null;
+        btn.textContent = 'Isolate';
+        btn.className = 'shrink-0 px-2.5 py-1 rounded-xl text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition';
+        applyLayerVisibility();
+      } else {
+        const targetId = simState.selectedSystemId;
+        if (targetId === 'overview') return;
+        simState.isolatedSystemId = targetId;
+        btn.textContent = 'Restore All';
+        btn.className = 'shrink-0 px-2.5 py-1 rounded-xl text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition';
+
+        const mapGroup = {
+          architecture: [grpFacade, grpGlazing],
+          structure: [grpStructure, grpRoofStruct],
+          rooftop: [grpRooftop],
+          reception: [grpReception],
+          bunker: [grpBunker],
+          combustion: [grpCombustion],
+          boilers: [grpBoilers],
+          turbine: [grpTurbine],
+          heating: [grpHeating],
+          fgc: [grpFGC],
+          water: [grpWater],
+          residues: [grpResidues]
+        };
+        const keep = mapGroup[targetId] || [];
+        Object.values(systemGroups).forEach((g) => {
+          if (g === grpEnvironment) return;
+          g.visible = keep.includes(g);
+        });
+      }
+    }
+
+    function switchRightTab(tabName) {
+      document.querySelectorAll('.rtab-btn').forEach((b) => {
+        const active = b.dataset.rtab === tabName;
+        b.className = active
+          ? 'rtab-btn py-2.5 text-center border-b-2 border-slate-900 text-slate-900 font-semibold'
+          : 'rtab-btn py-2.5 text-center border-b-2 border-transparent text-slate-500 hover:text-slate-800';
+      });
+      document.querySelectorAll('.rtab-content').forEach((c) => {
+        c.classList.toggle('hidden', c.id !== `rtab-${tabName}`);
+      });
+    }
+
+    function syncTopToggleButtons() {
+      const bRoof = document.getElementById('btn-toggle-roof');
+      const bFac  = document.getElementById('btn-toggle-facade');
+      const bFlow = document.getElementById('btn-toggle-flows');
+
+      bRoof.textContent = `Roof: ${simState.showRoof ? 'ON' : 'OFF'}`;
+      bRoof.className = simState.showRoof
+        ? 'px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 transition'
+        : 'px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200 hover:bg-slate-200/70 transition';
+
+      bFac.textContent = `Façade: ${simState.showFacade ? 'ON' : 'OFF'}`;
+      bFac.className = simState.showFacade
+        ? 'px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 transition'
+        : 'px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200 hover:bg-slate-200/70 transition';
+
+      bFlow.textContent = `Flows: ${simState.showFlows ? 'ON' : 'OFF'}`;
+      bFlow.className = simState.showFlows
+        ? 'px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition'
+        : 'px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200/70 transition';
+
+      document.getElementById('layer-rooftop').checked = simState.showRoof;
+      document.getElementById('layer-roofstruct').checked = simState.showRoofStruct;
+      document.getElementById('layer-facade').checked = simState.showFacade;
+      document.getElementById('layer-glazing').checked = simState.showGlazing;
+      document.getElementById('layer-structure').checked = simState.showStructure;
+      document.getElementById('layer-machinery').checked = simState.showMachinery;
+    }
+
+    function initUI() {
+      // 10 View Mode Pills
+      const vmList = document.getElementById('view-modes-list');
+      VIEW_MODES.forEach((vm) => {
+        const btn = document.createElement('button');
+        btn.dataset.vmode = vm.id;
+        btn.textContent = vm.label;
+        btn.className = vm.id === 'EXTERIOR'
+          ? 'vmode-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-900 text-white shrink-0 transition shadow-sm'
+          : 'vmode-btn px-2.5 py-1 rounded-xl text-[11px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 shrink-0 transition';
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.vmode-btn').forEach(b => {
+            b.className = b.dataset.vmode === vm.id
+              ? 'vmode-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-900 text-white shrink-0 transition shadow-sm'
+              : 'vmode-btn px-2.5 py-1 rounded-xl text-[11px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 shrink-0 transition';
+          });
+          setViewMode(vm.id);
+        });
+        vmList.appendChild(btn);
+      });
+
+      // Left 13 Facility Categories
+      const catList = document.getElementById('category-list');
+      Object.values(SYSTEM_DOCS).forEach((doc) => {
+        const btn = document.createElement('button');
+        btn.dataset.cat = doc.id;
+        btn.innerHTML = `<span class="cat-num font-mono-num text-[10px] text-slate-400">${doc.num}</span><span class="truncate">${doc.name.split('—')[0].trim()}</span>`;
+        btn.addEventListener('click', () => selectSystem(doc.id, true));
+        catList.appendChild(btn);
+      });
+
+      // Flow Legend List
+      const flowList = document.getElementById('flow-legend-list');
+      FLOW_DEFINITIONS.forEach((fd) => {
+        const row = document.createElement('div');
+        row.className = 'p-2.5 rounded-xl bg-white border border-slate-200/80 flex items-start justify-between gap-2 cursor-pointer hover:bg-slate-50 transition';
+        row.innerHTML = `
+          <div class="flex items-start gap-2.5">
+            <span class="w-3 h-3 rounded-full mt-0.5 shrink-0" style="background:${fd.color}; box-shadow:0 0 6px ${fd.color}55"></span>
+            <div>
+              <div class="text-xs font-semibold text-slate-900">${fd.name}</div>
+              <div class="text-[10px] text-slate-500 leading-snug mt-0.5">${fd.desc}</div>
+            </div>
+          </div>
+          <input type="checkbox" checked data-flowid="${fd.id}" class="flow-chk accent-slate-900 w-4 h-4 mt-0.5" />
+        `;
+        row.querySelector('.flow-chk').addEventListener('change', (e) => {
+          if (flowPathsMap[fd.id]) flowPathsMap[fd.id].visible = e.target.checked;
+        });
+        flowList.appendChild(row);
+      });
+
+      document.getElementById('btn-flow-master').addEventListener('click', () => {
+        simState.showFlows = !simState.showFlows;
+        applyLayerVisibility();
+        syncTopToggleButtons();
+      });
+
+      // Collapsible Window & Drawer Buttons
+      document.getElementById('btn-toggle-viewbar').addEventListener('click', toggleViewBar);
+      document.getElementById('btn-collapse-viewbar').addEventListener('click', toggleViewBar);
+
+      document.getElementById('toggle-left-btn').addEventListener('click', () => {
+        const isClosed = document.getElementById('left-panel').classList.contains('opacity-0');
+        setLeftWindowOpen(isClosed);
+      });
+      document.getElementById('btn-collapse-left').addEventListener('click', () => setLeftWindowOpen(false));
+      document.getElementById('reopen-left-pill').addEventListener('click', () => setLeftWindowOpen(true));
+
+      document.getElementById('toggle-right-btn').addEventListener('click', () => {
+        const isClosed = document.getElementById('right-panel').classList.contains('opacity-0');
+        setRightWindowOpen(isClosed);
+      });
+      document.getElementById('btn-collapse-right').addEventListener('click', () => setRightWindowOpen(false));
+      document.getElementById('reopen-right-pill').addEventListener('click', () => setRightWindowOpen(true));
+
+      document.getElementById('btn-collapse-bottom').addEventListener('click', () => setBottomBarOpen(false));
+      document.getElementById('reopen-bottom-pill').addEventListener('click', () => setBottomBarOpen(true));
+
+      // Left Panel Navigation Help Accordion
+      document.getElementById('btn-toggle-nav-help').addEventListener('click', () => {
+        const body = document.getElementById('nav-help-body');
+        const chev = document.getElementById('nav-help-chevron');
+        body.classList.toggle('hidden');
+        chev.classList.toggle('chevron-rotated');
+      });
+
+      // Inspector Collapsible Accordion Sections
+      document.querySelectorAll('.acc-toggle').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const content = btn.nextElementSibling;
+          const chev = btn.querySelector('.chevron-icon');
+          content.classList.toggle('hidden');
+          if (chev) chev.classList.toggle('chevron-rotated');
+        });
+      });
+
+      // Right Panel Tabs
+      document.querySelectorAll('.rtab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => switchRightTab(btn.dataset.rtab));
+      });
+
+      // Top Quick Toggles
+      document.getElementById('btn-toggle-roof').addEventListener('click', () => {
+        simState.showRoof = !simState.showRoof;
+        simState.showRoofStruct = simState.showRoof;
+        applyLayerVisibility(); syncTopToggleButtons();
+      });
+      document.getElementById('btn-toggle-facade').addEventListener('click', () => {
+        simState.showFacade = !simState.showFacade;
+        simState.showGlazing = simState.showFacade;
+        applyLayerVisibility(); syncTopToggleButtons();
+      });
+      document.getElementById('btn-toggle-flows').addEventListener('click', () => {
+        simState.showFlows = !simState.showFlows;
+        applyLayerVisibility(); syncTopToggleButtons();
+      });
+
+      // Isolate Component Button
+      document.getElementById('btn-isolate-comp').addEventListener('click', toggleIsolateSelected);
+
+      // Cross-Section Presets & Sliders
+      const secSlider = document.getElementById('sec-depth-slider');
+      const secLabel = document.getElementById('sec-depth-label');
+      document.querySelectorAll('.sec-preset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.sec;
+          simState.sectionMode = mode;
+          document.querySelectorAll('.sec-preset-btn').forEach(b => {
+            b.className = b === btn
+              ? 'sec-preset-btn py-2 px-2.5 rounded-xl bg-slate-900 text-white font-medium'
+              : 'sec-preset-btn py-2 px-2.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200/70';
+          });
+          if (mode === 'longitudinal') {
+            secSlider.min = -35; secSlider.max = 35; secSlider.value = -14;
+            simState.sectionDepth = -14; simState.sectionFlip = -1;
+          } else if (mode === 'transverse') {
+            secSlider.min = -100; secSlider.max = 100; secSlider.value = 0;
+            simState.sectionDepth = 0; simState.sectionFlip = 1;
+          } else if (mode === 'horizontal') {
+            secSlider.min = 2; secSlider.max = 84; secSlider.value = 32;
+            simState.sectionDepth = 32; simState.sectionFlip = 1;
+          }
+          secLabel.textContent = `${Number(secSlider.value).toFixed(1)} m`;
+          applySectionPlane();
+        });
+      });
+
+      secSlider.addEventListener('input', (e) => {
+        simState.sectionDepth = parseFloat(e.target.value);
+        secLabel.textContent = `${simState.sectionDepth.toFixed(1)} m`;
+        if (simState.sectionMode === 'none') simState.sectionMode = 'longitudinal';
+        applySectionPlane();
+      });
+
+      document.getElementById('btn-flip-section').addEventListener('click', () => {
+        simState.sectionFlip *= -1;
+        applySectionPlane();
+      });
+      document.getElementById('btn-reset-section').addEventListener('click', () => {
+        simState.sectionMode = 'none';
+        applySectionPlane();
+      });
+
+      // Exploded View Slider
+      const expSlider = document.getElementById('explode-slider');
+      const expLabel = document.getElementById('explode-val-label');
+      expSlider.addEventListener('input', (e) => {
+        const val = parseInt(e.target.value, 10);
+        expLabel.textContent = `${val}%`;
+        applyExplodedFactor(val);
+      });
+
+      // Architectural Layer Checkboxes
+      const bindChk = (id, prop) => {
+        document.getElementById(id).addEventListener('change', (e) => {
+          simState[prop] = e.target.checked;
+          applyLayerVisibility();
+          syncTopToggleButtons();
+        });
+      };
+      bindChk('layer-rooftop', 'showRoof');
+      bindChk('layer-roofstruct', 'showRoofStruct');
+      bindChk('layer-facade', 'showFacade');
+      bindChk('layer-glazing', 'showGlazing');
+      bindChk('layer-structure', 'showStructure');
+      bindChk('layer-machinery', 'showMachinery');
+
+      // Real-Time Plant Simulation Sliders
+      document.getElementById('param-feed').addEventListener('input', (e) => {
+        simState.wasteFeedRate = parseFloat(e.target.value);
+        document.getElementById('param-feed-val').textContent = `${simState.wasteFeedRate.toFixed(1)} t/h`;
+      });
+      document.getElementById('param-air').addEventListener('input', (e) => {
+        simState.excessAirRatio = parseFloat(e.target.value);
+        document.getElementById('param-air-val').textContent = `${simState.excessAirRatio.toFixed(2)} λ`;
+      });
+      document.getElementById('param-chp').addEventListener('input', (e) => {
+        simState.chpHeatBias = parseInt(e.target.value, 10);
+        const lbl = simState.chpHeatBias < 35 ? 'Max Power' : (simState.chpHeatBias > 75 ? 'Max District Heat' : 'Balanced CHP');
+        document.getElementById('param-chp-val').textContent = lbl;
+      });
+      document.getElementById('param-fgc').addEventListener('input', (e) => {
+        simState.fgcEfficiency = parseFloat(e.target.value);
+        document.getElementById('param-fgc-val').textContent = `${simState.fgcEfficiency.toFixed(1)}%`;
+      });
+
+      // Bottom Playback & Speed Controls
+      const playBtn = document.getElementById('btn-play-pause');
+      playBtn.addEventListener('click', () => {
+        simState.playing = !simState.playing;
+        document.getElementById('play-pause-icon').textContent = simState.playing ? '❚❚' : '▶';
+        document.getElementById('play-pause-text').textContent = simState.playing ? 'Pause' : 'Resume';
+      });
+
+      document.getElementById('btn-sim-reset').addEventListener('click', () => {
+        simState.playing = true;
+        simState.speed = 1.0;
+        simState.wasteFeedRate = 70.0;
+        simState.excessAirRatio = 1.45;
+        simState.chpHeatBias = 65;
+        simState.fgcEfficiency = 99.4;
+        simState.isolatedSystemId = null;
+        setViewMode('EXTERIOR');
+        selectSystem('overview', false);
+      });
+
+      document.querySelectorAll('.speed-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          simState.speed = parseFloat(btn.dataset.speed);
+          document.querySelectorAll('.speed-btn').forEach(b => {
+            b.className = b === btn
+              ? 'speed-btn px-2 py-1 rounded-lg text-[11px] font-mono-num bg-white text-slate-900 font-semibold shadow-sm'
+              : 'speed-btn px-2 py-1 rounded-lg text-[11px] font-mono-num text-slate-500 hover:text-slate-900';
+          });
+        });
+      });
+
+      // Guided 9-Step WtE Process Tour
+      const updateTour = (step) => {
+        simState.tourStep = (step + TOUR_STEPS.length) % TOUR_STEPS.length;
+        const ts = TOUR_STEPS[simState.tourStep];
+        document.getElementById('tour-step-label').textContent = ts.label;
+        selectSystem(ts.id, true);
+      };
+      document.getElementById('btn-tour-prev').addEventListener('click', () => updateTour(simState.tourStep - 1));
+      document.getElementById('btn-tour-next').addEventListener('click', () => updateTour(simState.tourStep + 1));
+
+      // First-Person Teleport Buttons
+      document.querySelectorAll('.tp-btn').forEach((btn) => {
+        btn.addEventListener('click', () => teleportFirstPerson(btn.dataset.tp));
+      });
+
+      // Environmental Dashboard Modal
+      const dashModal = document.getElementById('env-dashboard-modal');
+      document.getElementById('btn-open-dashboard').addEventListener('click', () => {
+        dashModal.classList.remove('hidden');
+        dashModal.classList.add('flex');
+      });
+      document.getElementById('btn-close-dashboard').addEventListener('click', () => {
+        dashModal.classList.add('hidden');
+        dashModal.classList.remove('flex');
+      });
+
+      selectSystem('overview', false);
+    }
+
+    // =========================================================================
+    // 17. RAYCASTING FOR 3D COMPONENT HOVER & CLICK SELECTION
+    // =========================================================================
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const tooltip = document.getElementById('hover-tooltip');
+    let pointerDownPos = { x: 0, y: 0 };
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+      raycaster.setFromCamera(pointer, camera);
+      const visibleTargets = interactiveMeshes.filter(m => {
+        let p = m;
+        while (p) { if (!p.visible) return false; p = p.parent; }
+        return true;
+      });
+      const hits = raycaster.intersectObjects(visibleTargets, false);
+      if (hits.length > 0 && hits[0].object.userData.label) {
+        tooltip.classList.remove('hidden');
+        tooltip.style.left = `${e.clientX + 14}px`;
+        tooltip.style.top = `${e.clientY + 14}px`;
+        document.getElementById('tooltip-title').textContent = hits[0].object.userData.label;
+        renderer.domElement.style.cursor = 'pointer';
+      } else {
+        tooltip.classList.add('hidden');
+        renderer.domElement.style.cursor = 'grab';
+      }
+    });
+
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (dist > 5) return;
+
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+
+      const visibleTargets = interactiveMeshes.filter(m => {
+        let p = m;
+        while (p) { if (!p.visible) return false; p = p.parent; }
+        return true;
+      });
+      const hits = raycaster.intersectObjects(visibleTargets, false);
+      if (hits.length > 0 && hits[0].object.userData.systemId) {
+        selectSystem(hits[0].object.userData.systemId, false);
+      }
+    });
+
+    // =========================================================================
+    // 18. LIVE UI TELEMETRY REFRESH LOOP
+    // =========================================================================
+    let uiRefreshAccum = 0;
+    function refreshLiveUI(dt) {
+      uiRefreshAccum += dt;
+      if (uiRefreshAccum < 0.25) return;
+      uiRefreshAccum = 0;
+
+      const secs = Math.floor(simState.simClockSeconds) % 86400;
+      const hh = String(Math.floor(secs / 3600)).padStart(2, '0');
+      const mm = String(Math.floor((secs % 3600) / 60)).padStart(2, '0');
+      const ss = String(secs % 60).padStart(2, '0');
+      document.getElementById('top-sim-time').textContent = `${hh}:${mm}:${ss}`;
+      document.getElementById('top-power-val').textContent = `${simMetrics.powerMWe} MWe`;
+      document.getElementById('top-heat-val').textContent = `${simMetrics.heatMWth} MWth`;
+      document.getElementById('top-temp-val').textContent = `${simMetrics.furnaceTemp.toLocaleString()} °C`;
+
+      const pct = ((simState.elapsed * 7.5) % 100);
+      document.getElementById('cycle-progress-bar').style.width = `${pct}%`;
+
+      updateInspectorTelemetry();
+
+      const simGrid = document.getElementById('sim-outputs-grid');
+      if (simGrid) {
+        simGrid.innerHTML = [
+          ['Furnace Temp', `${simMetrics.furnaceTemp} °C`, 'text-orange-600'],
+          ['Steam Output', `${simMetrics.steamFlow} t/h`, 'text-sky-700'],
+          ['Power Export', `${simMetrics.powerMWe} MWe`, 'text-amber-600'],
+          ['District Heat', `${simMetrics.heatMWth} MWth`, 'text-rose-600'],
+          ['Bottom Slag', `${simMetrics.bottomAshTph} t/h`, 'text-slate-800'],
+          ['Fly Ash / APC', `${simMetrics.flyAshTph} t/h`, 'text-amber-700']
+        ].map(([k, v, c]) => `
+          <div class="bg-slate-50 p-2 rounded-xl border border-slate-200/70">
+            <div class="text-[9px] text-slate-400 font-semibold uppercase">${k}</div>
+            <div class="font-semibold ${c} mt-0.5">${v}</div>
+          </div>
+        `).join('');
+      }
+
+      if (!document.getElementById('env-dashboard-modal').classList.contains('hidden')) {
+        document.getElementById('dash-waste').textContent = `${simState.wasteFeedRate.toFixed(1)} t/h`;
+        document.getElementById('dash-bunker').textContent = `Bunker: ${Math.round(simState.bunkerInventory).toLocaleString()} t (${(simState.bunkerInventory / 220).toFixed(1)}%)`;
+        document.getElementById('dash-power').textContent = `${simMetrics.powerMWe} MWe`;
+        document.getElementById('dash-heat').textContent = `${simMetrics.heatMWth} MWth`;
+        document.getElementById('dash-eff').textContent = `${simMetrics.netEfficiency}%`;
+        document.getElementById('dash-co2-total').textContent = `${simMetrics.totalCO2Tph} t CO₂/h`;
+        document.getElementById('dash-bio-val').textContent = `${simMetrics.biogenicCO2Tph} t/h`;
+        document.getElementById('dash-fos-val').textContent = `${simMetrics.fossilCO2Tph} t/h`;
+        document.getElementById('dash-slag').textContent = `${simMetrics.bottomAshTph} t/h (17.0%)`;
+        document.getElementById('dash-metals').textContent = `${simMetrics.metalsTph} t/h (2.0%)`;
+        document.getElementById('dash-flyash').textContent = `${simMetrics.flyAshTph} t/h (2.5%)`;
+        document.getElementById('dash-water').textContent = `${simMetrics.condensateM3h} m³/h`;
+
+        document.getElementById('dash-emissions-bars').innerHTML = [
+          ['NOx (SCR DeNOx)', `${simMetrics.noxMgNm3} mg/Nm³`, Math.min(100, (simMetrics.noxMgNm3 / 200) * 100)],
+          ['SO₂ (Wet Scrubber)', `${simMetrics.so2MgNm3} mg/Nm³`, Math.min(100, (simMetrics.so2MgNm3 / 50) * 100)],
+          ['Dust (ESP Filter)', `${simMetrics.dustMgNm3} mg/Nm³`, Math.min(100, (simMetrics.dustMgNm3 / 10) * 100)],
+          ['Overall Removal', `${simState.fgcEfficiency.toFixed(1)}%`, simState.fgcEfficiency]
+        ].map(([lbl, val, barW]) => `
+          <div class="bg-white p-2.5 rounded-xl border border-slate-200/80">
+            <div class="text-[10px] text-slate-500">${lbl}</div>
+            <div class="text-sm font-bold text-emerald-700 my-1">${val}</div>
+            <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+              <div class="h-full bg-emerald-500" style="width:${barW}%"></div>
+            </div>
+          </div>
+        `).join('');
+      }
+    }
+
+    // =========================================================================
+    // 19. RESPONSIVE RESIZE & MAIN RENDER LOOP
+    // =========================================================================
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    initUI();
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      if (camAnim) {
+        camAnim.t += dt / camAnim.duration;
+        const ease = 1 - Math.pow(1 - Math.min(1, camAnim.t), 3);
+        camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, ease);
+        controls.target.lerpVectors(camAnim.startTarget, camAnim.endTarget, ease);
+        if (camAnim.t >= 1) camAnim = null;
+      }
+
+      updateEngineeringModel(dt);
+      updateAnimations(dt);
+      updateFirstPersonWalk(dt);
+      controls.update();
+      refreshLiveUI(dt);
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('load', () => {
+      const overlay = document.getElementById('loading-overlay');
+      setTimeout(() => {
+        overlay.style.opacity = '0';
+        setTimeout(() => overlay.remove(), 700);
+      }, 350);
+      animate();
+    });
+  </script>
+</body>
+</html>
